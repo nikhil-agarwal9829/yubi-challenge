@@ -17,15 +17,15 @@ FROM base AS builder
 COPY --from=ghcr.io/astral-sh/uv:0.13.12@sha256:9a080616fc96583cc7014041433121eec66b0e00d255a25b4d9ba81397716fbb /uv /uvx /usr/local/bin/
 
 COPY pyproject.toml uv.lock ./
-RUN uv sync --frozen --no-dev --no-install-project
+RUN uv sync --frozen --no-default-groups --no-install-project
 
 COPY README.md ./
 COPY src ./src
-RUN uv sync --frozen --no-dev
+RUN uv sync --frozen --no-default-groups
 
 FROM builder AS test
 
-RUN uv sync --frozen
+RUN uv sync --frozen --no-default-groups --group test
 
 COPY tests ./tests
 COPY benchmarks ./benchmarks

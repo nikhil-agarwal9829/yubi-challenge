@@ -81,6 +81,7 @@ wheels = [
 name = "bondsmith"
 version = "0.1.0"
 source = { editable = "." }
+default-groups = ["lint", "test"]
 dependencies = [
     { name = "fastapi" },
     { name = "numba" },
@@ -96,16 +97,18 @@ dependencies = [
 ]
 
 [package.dev-dependencies]
-dev = [
-    { name = "httpx" },
-    { name = "hypothesis" },
+lint = [
     { name = "mypy" },
-    { name = "pytest" },
-    { name = "pytest-cov" },
-    { name = "quantlib" },
     { name = "ruff" },
     { name = "types-openpyxl" },
     { name = "types-pyyaml" },
+]
+test = [
+    { name = "httpx" },
+    { name = "hypothesis" },
+    { name = "pytest" },
+    { name = "pytest-cov" },
+    { name = "quantlib" },
 ]
 
 [package.metadata]
@@ -124,16 +127,18 @@ requires-dist = [
 ]
 
 [package.metadata.requires-dev]
-dev = [
-    { name = "httpx", specifier = "==0.29.0" },
-    { name = "hypothesis", specifier = "==6.170.28" },
+lint = [
     { name = "mypy", specifier = "==2.4.1" },
-    { name = "pytest", specifier = "==9.2.0" },
-    { name = "pytest-cov", specifier = "==7.1.0" },
-    { name = "quantlib", specifier = "==1.44" },
     { name = "ruff", specifier = "==0.17.6" },
     { name = "types-openpyxl", specifier = "==3.1.5.20261204" },
     { name = "types-pyyaml", specifier = "==6.0.12.20261122" },
+]
+test = [
+    { name = "httpx", specifier = "==0.29.0" },
+    { name = "hypothesis", specifier = "==6.170.28" },
+    { name = "pytest", specifier = "==9.2.0" },
+    { name = "pytest-cov", specifier = "==7.1.0" },
+    { name = "quantlib", specifier = "==1.44" },
 ]
 
 [[package]]

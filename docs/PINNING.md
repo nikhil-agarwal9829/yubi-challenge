@@ -50,7 +50,7 @@ Every build artifact, container image, GitHub Action, Python runtime, and packag
 | `rich` | `==15.0.0` |
 | `orjson` | `==3.13.0` |
 
-### Pinned Dev / Verification Dependencies (Test Stage Only)
+### Pinned `test` Dependency Group (Test Stage & CI)
 
 | Package | Pinned Version |
 |---|---|
@@ -58,10 +58,15 @@ Every build artifact, container image, GitHub Action, Python runtime, and packag
 | `pytest-cov` | `==7.1.0` |
 | `hypothesis` | `==6.170.28` |
 | `QuantLib` | `==1.44` |
+| `httpx` | `==0.29.0` |
+
+### Pinned `lint` Dependency Group (Local Dev & CI Quality Job Only)
+
+| Package | Pinned Version |
+|---|---|
 | `mypy` | `==2.4.1` |
 | `ruff` | `==0.17.6` |
-| `httpx` | `==0.29.0` |
 | `types-PyYAML` | `==6.0.12.20261122` |
 | `types-openpyxl` | `==3.1.5.20261204` |
 
-All transitive dependencies and wheel/sdist SHA-256 hashes are frozen in `uv.lock`.
+`[tool.uv] default-groups = ["test", "lint"]` installs both groups for local dev and CI quality checks; Docker `builder`/`runtime` runs `uv sync --frozen --no-default-groups` and Docker `test` runs `uv sync --frozen --no-default-groups --group test`. All transitive dependencies and wheel/sdist SHA-256 hashes are frozen in `uv.lock`.

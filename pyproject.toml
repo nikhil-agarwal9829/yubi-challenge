@@ -26,17 +26,22 @@ dependencies = [
 bondsmith = "bondsmith.cli:main"
 
 [dependency-groups]
-dev = [
+test = [
     "pytest==9.2.0",
     "pytest-cov==7.1.0",
     "hypothesis==6.170.28",
     "QuantLib==1.44",
+    "httpx==0.29.0",
+]
+lint = [
     "mypy==2.4.1",
     "ruff==0.17.6",
-    "httpx==0.29.0",
     "types-PyYAML==6.0.12.20261122",
     "types-openpyxl==3.1.5.20261204",
 ]
+
+[tool.uv]
+default-groups = ["test", "lint"]
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/bondsmith"]

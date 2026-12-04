@@ -141,3 +141,16 @@ Record every real case where AI-generated code was wrong, as it happens. Do not 
 - **Fix:** (1) Removed `settlement_date >= bond.maturity_date` early exit in `compute_accrued_interest` and `decimal_price_from_yield` (relying on `cf.payment_date > settlement_date`); (2) checked front stubs backward (`add_months(p_end, -step_months) != p_start`) and only checked back stubs when `direction == "forward"` or `penultimate_coupon_date is not None`.
 - **Regression test added:** `tests/edge/test_bond_edge_cases.py` and `tests/parity/test_quantlib_parity.py::test_quantlib_parity_seeded_universe`
 - **Commit:** Fixed during Phase 3 review before commit
+
+
+---
+
+## Entry 12 — Par-curve bootstrap used idealised year fractions instead of real dated schedules
+- **Date/time:** 2026-12-04 18:12 IST
+- **File / function:** `src/bondsmith/curves/bootstrap.py::bootstrap_curve` and `src/bondsmith/sim/nss_base.py::sample_base_curve`
+- **What the AI generated:** `bootstrap_curve` bypassed `par_yield` whenever `discount_factor`/`zero_rate` columns were also present in an ingested curve CSV (`data/sample/curve_par.csv`), and priced par instruments on idealised regular fractions (`0.5, 1.0, ...`) rather than canonical `TermSheet` schedules.
+- **How it was caught:** Caught by manual Phase 4 review: bootstrapping `data/sample/curve_par.csv` and repricing a semi-annual par `TermSheet` via `price_off_curve` produced `clean - 100 = -0.00005` (`2Y`), `+0.0011` (`10Y`), and `+0.0024` (`20Y`).
+- **Root cause:** (1) `sample_par_curve_points` stored continuous NSS `par_yield`/`discount_factor` values that disagreed with discrete piecewise curve interpolation between knots, and `bootstrap_curve` trusted `discount_factor` ahead of `par_yield`; (2) `par_coupon_schedule_times` ignored actual calendar coupon dates and day-count fractions (`ACT/365F` leap years, calendar shifts).
+- **Fix:** Constructed canonical `TermSheet` par instruments inside `bootstrap_curve` (`_par_instrument_schedule`) evaluated via `extract_remaining_cashflows_and_times` using the curve's `(day_count, frequency, business_day_convention, calendar)`, prioritized `par_yield` when `prefer_par=True` (default), and harmonized `sample_base_curve` / `data/sample/curve_par.csv` to use the bootstrapped par convention (`30/360_US` semi-annual).
+- **Regression test added:** `tests/invariants/test_curve_invariants.py::test_par_bond_reprices_to_par_across_interpolators_and_tenors` (all 9 tenors × 4 interpolators × 3 day counts within `< 1e-8`)
+- **Commit:** Fixed during Phase 4 review before Phase 5 commit

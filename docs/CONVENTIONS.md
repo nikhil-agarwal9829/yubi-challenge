@@ -68,6 +68,11 @@ They **diverge on irregular periods** as follows:
   - `ISDA 2006 §4.16(d)` (`ACT/365L`) uses denominator `366` for non-annual frequencies whenever `end.year` is a leap year (even Mar–Sep 2024), and `366` for annual frequencies when Feb 29 falls in `(start, end]`. QuantLib `1.44` provides `ActualActual.AFB` (which checks Feb 29 membership inside the literal interval regardless of frequency) and `Actual365Fixed`, neither of which equals `ISDA §4.16(d)` across frequencies. Therefore `ACT/365L` is verified against unit worked examples and Bondsmith's 50-digit `Decimal` oracle (`src/bondsmith/pricing/decimal_oracle.py`) rather than QuantLib.
 - **Indian T-Bills (`IN_TBILL`):**
   - Priced via simple money-market true yield $P = FV / (1 + Y \cdot d / 365)$ on `ACT/365F` (`src/bondsmith/pricing/tbill.py`), with bank-discount quote conversion also supported.
+- **Bootstrapped Par-Curve Instrument Conventions (`bootstrap_curve`):**
+  - Every `par_yield` pillar is instantiated as a real dated `TermSheet` issued on `as_of_date` using the curve's `(day_count, frequency, business_day_convention, calendar)` (default: `30/360_US`, `frequency=2`, `Unadjusted`, `WeekendsOnly`) and evaluated with `extract_remaining_cashflows_and_times` (and `ACT/365F`/curve-`day_count` simple money-market discounting for tenors `<= 1/f`), ensuring par bonds sharing the curve's conventions reprice to `100.0` within `< 1e-8`.
+- **Two Senses of "Price Elasticity" in Bondsmith:**
+  - **Yield-price elasticity (fixed-income risk, `pricing/risk.py`):** $E_y = \frac{\partial P / P}{\partial y / y} = -D_{\text{mod}} \cdot y$ measuring bond percentage price sensitivity to yield shifts.
+  - **Price elasticity of demand (primary auction demand book, `demand/elasticity.py`):** $\varepsilon_d = \frac{\%\Delta Q}{\%\Delta P}$ (negative downward-sloping demand wrt price; equivalently positive wrt yield) computed as both midpoint arc elasticity and point elasticity on a fitted monotone demand schedule.
 
 ---
 

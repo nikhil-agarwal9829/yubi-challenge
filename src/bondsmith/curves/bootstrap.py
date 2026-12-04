@@ -3,13 +3,17 @@
 from __future__ import annotations
 
 import math
+import re
 from collections.abc import Callable, Sequence
-from datetime import date
+from datetime import date, timedelta
 
+from bondsmith.conventions import DAY_COUNT_REGISTRY
+from bondsmith.conventions.day_count import add_months
 from bondsmith.curves.interpolation import (
     INTERPOLATION_REGISTRY,
     evaluate_discount_factor,
 )
+from bondsmith.domain.enums import CouponType
 from bondsmith.domain.errors import ConvergenceError, ValidationError
 from bondsmith.domain.models import Curve, CurvePoint, TermSheet
 from bondsmith.pricing.scalar import extract_remaining_cashflows_and_times
@@ -79,6 +83,76 @@ def _brent_root(
     return b
 
 
+_TENOR_RE = re.compile(r"^\s*(\d+(?:\.\d+)?)\s*([DWMY])\s*$", re.IGNORECASE)
+
+
+def _tenor_to_maturity_date(as_of_date: date, tenor: str | None, tenor_years: float) -> date:
+    """Resolve exact calendar maturity date from tenor label or year fraction."""
+    if tenor:
+        m = _TENOR_RE.match(tenor)
+        if m:
+            val = float(m.group(1))
+            unit = m.group(2).upper()
+            if unit == "D":
+                return as_of_date + timedelta(days=max(1, round(val)))
+            if unit == "W":
+                return as_of_date + timedelta(days=max(1, round(val * 7.0)))
+            if unit == "M":
+                return add_months(as_of_date, max(1, round(val)))
+            months_total = max(1, round(val * 12.0))
+            return add_months(as_of_date, months_total)
+    approx_months = tenor_years * 12.0
+    if approx_months >= 1.0 and abs(approx_months - round(approx_months)) < 1e-4:
+        return add_months(as_of_date, round(approx_months))
+    return as_of_date + timedelta(days=max(1, round(tenor_years * 365.0)))
+
+
+def _par_instrument_schedule(
+    as_of_date: date,
+    tenor: str | None,
+    tenor_years: float,
+    par_yield: float,
+    frequency: int,
+    day_count: str,
+    business_day_convention: str,
+    calendar: str,
+) -> tuple[float, list[float], list[float], bool]:
+    """Build real dated schedule (t_knot, times, amounts, is_short_deposit) for par pillar."""
+    mat = _tenor_to_maturity_date(as_of_date, tenor, tenor_years)
+    dt_single = 1.0 / float(max(1, frequency))
+    if tenor_years <= dt_single + 1e-12 or frequency <= 0:
+        dcc = DAY_COUNT_REGISTRY.get(day_count)
+        t_mm = dcc.year_fraction(as_of_date, mat)
+        if t_mm <= 0.0:
+            t_mm = tenor_years
+        return t_mm, [t_mm], [1.0 + par_yield * t_mm], True
+
+    par_bond = TermSheet(
+        bond_id=f"PAR_{tenor or tenor_years}",
+        face_value=1.0,
+        issue_date=as_of_date,
+        maturity_date=mat,
+        coupon_type=CouponType.FIXED,
+        coupon_rate=max(0.0, par_yield),
+        frequency=frequency,
+        day_count=day_count,
+        business_day_convention=business_day_convention,
+        calendar=calendar,
+    )
+    if par_yield >= 0.0:
+        times, amounts, _ = extract_remaining_cashflows_and_times(par_bond, as_of_date)
+        return times[-1], times, amounts, False
+    # Support negative par yields analytically on the same canonical schedule
+    from bondsmith.schedule import generate_schedule
+
+    cfs = generate_schedule(par_bond, settlement_date=as_of_date)
+    times, _, _ = extract_remaining_cashflows_and_times(par_bond, as_of_date, schedule=cfs)
+    neg_amounts = [
+        par_yield * cf.dcf + cf.principal_amount for cf in cfs if cf.payment_date > as_of_date
+    ]
+    return times[-1], times, neg_amounts, False
+
+
 def par_coupon_schedule_times(tenor_years: float, frequency: int) -> list[float]:
     """Generate backward-stepped coupon year fractions ending at tenor_years."""
     if tenor_years <= 0.0:
@@ -105,11 +179,32 @@ def price_par_schedule(
     zero_rates: Sequence[float],
     discount_factors: Sequence[float],
     interpolation: str,
+    *,
+    as_of_date: date | None = None,
+    tenor: str | None = None,
+    day_count: str = "30/360_US",
+    business_day_convention: str = "Unadjusted",
+    calendar: str = "WeekendsOnly",
 ) -> float:
-    """Evaluate dirty/clean price (= 1.0 at exact par) on the curve."""
+    """Evaluate dirty/clean price (= 1.0 at exact par) on the curve using real dated schedules."""
+    if as_of_date is not None:
+        _, c_times, c_amts, _ = _par_instrument_schedule(
+            as_of_date,
+            tenor,
+            tenor_years,
+            par_yield,
+            frequency,
+            day_count,
+            business_day_convention,
+            calendar,
+        )
+        return sum(
+            amt * evaluate_discount_factor(tk, tenors, zero_rates, discount_factors, interpolation)
+            for tk, amt in zip(c_times, c_amts, strict=True)
+        )
+
     c_times = par_coupon_schedule_times(tenor_years, frequency)
     if len(c_times) == 1 and tenor_years <= (1.0 / float(max(1, frequency))) + 1e-12:
-        # Money-market / short single-payment deposit/T-bill pillar: DF = 1 / (1 + y * T)
         df = evaluate_discount_factor(
             tenor_years, tenors, zero_rates, discount_factors, interpolation
         )
@@ -131,15 +226,21 @@ def bootstrap_curve(
     *,
     interpolation: str = "monotone_convex",
     frequency: int = 2,
-    day_count: str = "ACT/365F",
+    day_count: str = "30/360_US",
+    business_day_convention: str = "Unadjusted",
+    calendar: str = "WeekendsOnly",
     curve_id: str | None = None,
     as_of_date: date | None = None,
+    prefer_par: bool = True,
 ) -> Curve:
     """Bootstrap zero rates and discount factors from par yields, zero rates, or DFs.
 
-    For sparse tenors where intermediate par-bond coupon dates fall after the prior knot
-    (e.g. 5Y -> 10Y), solves iteratively with Brent root finding so the interpolated curve
-    reprices every input par instrument to 1.0 within < 1e-12.
+    Conventions for par-yield bootstrapping (`par_yield` present and `prefer_par=True`):
+    Each par pillar is constructed as a canonical `TermSheet` issued on `as_of_date` with
+    `(day_count, frequency, business_day_convention, calendar)` (defaulting to semi-annual
+    `30/360_US` Unadjusted sovereign par convention) and evaluated via the real schedule
+    engine (`extract_remaining_cashflows_and_times`). Thus any par bond sharing the curve's
+    conventions reprices off the resulting curve to `100.0` within `< 1e-10`.
     """
     if not points:
         raise ValidationError("bootstrap_curve requires at least one CurvePoint")
@@ -157,46 +258,49 @@ def bootstrap_curve(
     zero_rates: list[float] = []
     dfs: list[float] = []
     out_points: list[CurvePoint] = []
+    par_flags: list[bool] = []
+    par_schedules: list[tuple[list[float], list[float]] | None] = []
 
     for pt in sorted_pts:
         t = pt.tenor_years
-        if pt.discount_factor is not None:
-            df = pt.discount_factor
-            z = -math.log(df) / t
+        use_par = pt.par_yield is not None and (
+            prefer_par or (pt.discount_factor is None and pt.zero_rate is None)
+        )
+        if use_par and pt.par_yield is not None:
             par = pt.par_yield
-        elif pt.zero_rate is not None:
-            z = pt.zero_rate
-            df = math.exp(-z * t)
-            par = pt.par_yield
-        elif pt.par_yield is not None:
-            par = pt.par_yield
-            c_times = par_coupon_schedule_times(t, frequency)
-            dt_single = 1.0 / float(max(1, frequency))
-            if len(c_times) == 1 and t <= dt_single + 1e-12:
-                denom = 1.0 + par * t
+            t_knot, c_times, c_amts, is_short = _par_instrument_schedule(
+                resolved_as_of,
+                pt.tenor,
+                t,
+                par,
+                frequency,
+                day_count,
+                business_day_convention,
+                calendar,
+            )
+            t = t_knot
+            par_flags.append(not is_short)
+            par_schedules.append((c_times, c_amts))
+            if is_short:
+                denom = c_amts[0]
                 if denom <= 0.0:
                     raise ValidationError(f"Negative discount denominator at tenor={t}: {denom}")
                 df = 1.0 / denom
                 z = -math.log(df) / t
             else:
-                # Check if all interior coupons precede tenors[-1] (closed-form step vs Brent)
                 prior_max = tenors[-1] if tenors else 0.0
                 if all(tk <= prior_max + 1e-12 for tk in c_times[:-1]):
-                    prev = 0.0
-                    pv_prev = 0.0
-                    for tk in c_times[:-1]:
-                        df_k = evaluate_discount_factor(tk, tenors, zero_rates, dfs, interpolation)
-                        pv_prev += par * (tk - prev) * df_k
-                        prev = tk
-                    dt_last = c_times[-1] - prev
-                    df = (1.0 - pv_prev) / (1.0 + par * dt_last)
+                    pv_prev = sum(
+                        amt * evaluate_discount_factor(tk, tenors, zero_rates, dfs, interpolation)
+                        for tk, amt in zip(c_times[:-1], c_amts[:-1], strict=True)
+                    )
+                    df = (1.0 - pv_prev) / c_amts[-1]
                     if df <= 0.0:
                         raise ConvergenceError(
                             f"Non-positive bootstrapped DF={df} at tenor={t}, par={par}"
                         )
                     z = -math.log(df) / t
                 else:
-                    # Coupons span (prior_max, t]; solve z(t) so interpolated curve prices par=1.0
                     idx_pos = len(tenors)
                     tenors.append(t)
                     zero_rates.append(par)
@@ -207,22 +311,33 @@ def bootstrap_curve(
                         *,
                         _pos: int = idx_pos,
                         _t: float = t,
-                        _par: float = par,
+                        _ct: list[float] = c_times,
+                        _ca: list[float] = c_amts,
                     ) -> float:
                         zero_rates[_pos] = cand_z
                         dfs[_pos] = math.exp(-cand_z * _t)
-                        return (
-                            price_par_schedule(
-                                _t, _par, frequency, tenors, zero_rates, dfs, interpolation
-                            )
-                            - 1.0
+                        pv = sum(
+                            amt
+                            * evaluate_discount_factor(tk, tenors, zero_rates, dfs, interpolation)
+                            for tk, amt in zip(_ct, _ca, strict=True)
                         )
+                        return pv - 1.0
 
                     z = _brent_root(_err, -0.25, 0.75, tol=1e-13)
                     df = math.exp(-z * t)
                     zero_rates.pop()
                     dfs.pop()
                     tenors.pop()
+        elif pt.discount_factor is not None:
+            df = pt.discount_factor
+            z = -math.log(df) / t
+            par_flags.append(False)
+            par_schedules.append(None)
+        elif pt.zero_rate is not None:
+            z = pt.zero_rate
+            df = math.exp(-z * t)
+            par_flags.append(False)
+            par_schedules.append(None)
         else:
             raise ValidationError(f"CurvePoint at tenor={t} has no rate or discount factor")
 
@@ -234,42 +349,31 @@ def bootstrap_curve(
     if interpolation not in ("log_linear_df", "linear_zero") and len(sorted_pts) > 2:
         for _sweep in range(12):
             max_err = 0.0
-            for idx, pt in enumerate(sorted_pts):
-                if (
-                    pt.par_yield is None
-                    or pt.discount_factor is not None
-                    or pt.zero_rate is not None
-                ):
+            for idx, (is_cpn_par, sched) in enumerate(zip(par_flags, par_schedules, strict=True)):
+                if not is_cpn_par or sched is None:
                     continue
-                t = pt.tenor_years
-                par = pt.par_yield
-                c_times = par_coupon_schedule_times(t, frequency)
-                dt_single = 1.0 / float(max(1, frequency))
-                if len(c_times) == 1 and t <= dt_single + 1e-12:
-                    continue
-                cur_err = abs(
-                    price_par_schedule(t, par, frequency, tenors, zero_rates, dfs, interpolation)
-                    - 1.0
-                )
+                t = tenors[idx]
+                c_times, c_amts = sched
+
+                def _refine_err(
+                    cand_z: float,
+                    *,
+                    _pos: int = idx,
+                    _t: float = t,
+                    _ct: list[float] = c_times,
+                    _ca: list[float] = c_amts,
+                ) -> float:
+                    zero_rates[_pos] = cand_z
+                    dfs[_pos] = math.exp(-cand_z * _t)
+                    pv = sum(
+                        amt * evaluate_discount_factor(tk, tenors, zero_rates, dfs, interpolation)
+                        for tk, amt in zip(_ct, _ca, strict=True)
+                    )
+                    return pv - 1.0
+
+                cur_err = abs(_refine_err(zero_rates[idx]))
                 max_err = max(max_err, cur_err)
                 if cur_err > 1e-12:
-
-                    def _refine_err(
-                        cand_z: float,
-                        *,
-                        _pos: int = idx,
-                        _t: float = t,
-                        _par: float = par,
-                    ) -> float:
-                        zero_rates[_pos] = cand_z
-                        dfs[_pos] = math.exp(-cand_z * _t)
-                        return (
-                            price_par_schedule(
-                                _t, _par, frequency, tenors, zero_rates, dfs, interpolation
-                            )
-                            - 1.0
-                        )
-
                     z_cur = zero_rates[idx]
                     z_ref = _brent_root(_refine_err, z_cur - 0.15, z_cur + 0.15, tol=1e-13)
                     zero_rates[idx] = z_ref

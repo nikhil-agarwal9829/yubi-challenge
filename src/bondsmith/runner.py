@@ -10,12 +10,16 @@ from typing import Any, Literal
 import yaml
 
 from bondsmith.conventions import CALENDAR_REGISTRY
+from bondsmith.curves import bootstrap_curve
+from bondsmith.demand import analyze_demand
 from bondsmith.domain.errors import BondsmithError, ValuationDateError
-from bondsmith.domain.models import PricingResult, Quote, TermSheet
+from bondsmith.domain.models import Bid, CurvePoint, PricingResult, Quote, TermSheet
 from bondsmith.domain.settlement import resolve_settlement_date
 from bondsmith.ingest.pipeline import ingest_file
 from bondsmith.output import canonical_json_bytes, sha256_hex
 from bondsmith.pricing import price_bond
+from bondsmith.scenarios import parse_shock_spec, run_scenario
+from bondsmith.sim.nss_base import sample_base_curve
 from bondsmith.version import APP_NAME, __version__
 
 SUPPORTED_EXTENSIONS = {".csv", ".tsv", ".json", ".jsonl", ".yaml", ".yml", ".xlsx"}
@@ -71,6 +75,8 @@ def run_folder(
     file_reports: list[dict[str, Any]] = []
     all_bonds: list[tuple[str, TermSheet]] = []
     quotes_by_id: dict[str, Quote] = {}
+    all_bids: list[Bid] = []
+    all_curve_pts: list[CurvePoint] = []
 
     total_rows_read = 0
     total_rows_accepted = 0
@@ -92,6 +98,8 @@ def run_folder(
             all_bonds.append((rel, ts))
         for q_row in bundle.quotes:
             quotes_by_id[q_row.bond_id] = q_row
+        all_bids.extend(bundle.bids)
+        all_curve_pts.extend(bundle.curve_points)
 
     results: list[dict[str, Any]] = []
     pricing_warnings: list[str] = []
@@ -149,6 +157,65 @@ def run_folder(
     results_bytes = canonical_json_bytes({"results": results})
     output_hash = sha256_hex(results_bytes)
 
+    demand_sha256: str | None = None
+    if all_bids:
+        total_bid_qty = sum(b.quantity for b in all_bids)
+        issue_size = max(1.0, round(0.65 * total_bid_qty, 2))
+        ref_bond = next(
+            (ts for _, ts in all_bonds if ts.bond_id == all_bids[0].issue_id),
+            None,
+        )
+        if ref_bond is None:
+            ref_bond = next((ts for _, ts in all_bonds if ts.preset == "IN_GSEC"), None)
+        d_settle: date | None = cfg_val_date or valuation_date
+        if ref_bond is not None and d_settle is not None and d_settle < ref_bond.issue_date:
+            d_settle = ref_bond.issue_date
+        demand_res = analyze_demand(
+            all_bids,
+            issue_size,
+            bond=ref_bond,
+            settlement_date=d_settle,
+            mode="uniform",
+        )
+        demand_bytes = canonical_json_bytes(demand_res.model_dump(mode="json"))
+        demand_sha256 = sha256_hex(demand_bytes)
+        (out_dir / "demand.json").write_bytes(demand_bytes)
+
+    scenario_sha256: str | None = None
+    if all_bonds and (cfg_val_date is not None or valuation_date is not None):
+        sc_settle = resolve_settlement_date(
+            cli_valuation_date=valuation_date,
+            config_valuation_date=cfg_val_date,
+        )
+        # Deduplicate valid portfolio bonds on sc_settle so chaos copies don't double-count
+        seen_ids: set[str] = set()
+        sc_portfolio: list[TermSheet] = []
+        for _, ts in all_bonds:
+            if ts.bond_id not in seen_ids and ts.issue_date <= sc_settle < ts.maturity_date:
+                seen_ids.add(ts.bond_id)
+                sc_portfolio.append(ts)
+        if sc_portfolio:
+            if all_curve_pts:
+                dedup_pts: dict[float, CurvePoint] = {}
+                for cp in all_curve_pts:
+                    dedup_pts.setdefault(cp.tenor_years, cp)
+                base_curve = bootstrap_curve(
+                    list(dedup_pts.values()),
+                    as_of_date=sc_settle,
+                    interpolation="monotone_convex",
+                )
+            else:
+                base_curve = sample_base_curve(sc_settle)
+            sc_res = run_scenario(
+                sc_portfolio,
+                base_curve,
+                parse_shock_spec("+100bp"),
+                sc_settle,
+            )
+            sc_bytes = canonical_json_bytes(sc_res.model_dump(mode="json"))
+            scenario_sha256 = sha256_hex(sc_bytes)
+            (out_dir / "scenario.json").write_bytes(sc_bytes)
+
     aggregate_report: dict[str, Any] = {
         "engine": APP_NAME,
         "version": __version__,
@@ -161,6 +228,8 @@ def run_folder(
         "pricing_warnings": pricing_warnings,
         "files": file_reports,
         "output_sha256": output_hash,
+        "demand_sha256": demand_sha256,
+        "scenario_sha256": scenario_sha256,
     }
 
     (out_dir / "results.json").write_bytes(results_bytes)

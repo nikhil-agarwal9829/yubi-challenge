@@ -71,15 +71,17 @@ def sample_base_curve(
     as_of_date: date = DEFAULT_VALUATION_DATE,
     *,
     interpolation: str = "monotone_convex",
-    day_count: str = "ACT/365F",
+    day_count: str = "30/360_US",
 ) -> Curve:
     """Build the default bootstrapped synthetic Indian G-Sec Curve."""
+    from bondsmith.curves.bootstrap import bootstrap_curve
+
     nss = default_gsec_nss(as_of_date)
     pts = sample_par_curve_points(nss)
-    return Curve(
-        curve_id="IN_GSEC_BASE",
-        as_of_date=as_of_date,
+    return bootstrap_curve(
+        pts,
         interpolation=interpolation,
         day_count=day_count,
-        points=pts,
+        curve_id="IN_GSEC_BASE",
+        as_of_date=as_of_date,
     )

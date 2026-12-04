@@ -328,6 +328,153 @@ def simulate(
 
 
 @app.command()
+def demand(
+    bidbook: Annotated[Path, typer.Argument(help="Input bid book file (CSV/JSON/XLSX/YAML).")],
+    issue_size: Annotated[float, typer.Option("--issue-size", help="Target issue quantity.")],
+    term_sheet: Annotated[
+        Path | None,
+        typer.Option("--term-sheet", help="Optional reference TermSheet file for yield bids."),
+    ] = None,
+    settle: Annotated[
+        str | None,
+        typer.Option("--settle", help="Settlement date YYYY-MM-DD (used with --term-sheet)."),
+    ] = None,
+    mode: Annotated[
+        str,
+        typer.Option("--mode", help="Auction clearing mode: uniform or discriminatory."),
+    ] = "uniform",
+    out: Annotated[
+        Path | None,
+        typer.Option("--out", help="Optional output JSON file for DemandResult."),
+    ] = None,
+) -> None:
+    """Compute aggregate demand curve, price elasticity of demand, and auction clearing."""
+    from bondsmith.demand import analyze_demand
+
+    if mode not in ("uniform", "discriminatory"):
+        console.print(f"[red]Invalid --mode {mode!r}; choose 'uniform' or 'discriminatory'[/red]")
+        raise typer.Exit(code=2)
+
+    bundle = ingest_file(bidbook)
+    ref_bond = None
+    if term_sheet is not None:
+        ts_bundle = ingest_file(term_sheet)
+        if not ts_bundle.term_sheets:
+            console.print(f"[red]No valid TermSheet in {term_sheet}[/red]")
+            raise typer.Exit(code=1)
+        ref_bond = ts_bundle.term_sheets[0]
+
+    settle_dt = (
+        resolve_settlement_date(
+            cli_valuation_date=_parse_iso_opt(settle),
+            config_valuation_date=ref_bond.issue_date if ref_bond is not None else None,
+        )
+        if (ref_bond is not None or settle is not None)
+        else None
+    )
+    res = analyze_demand(
+        bundle.bids,
+        issue_size,
+        bond=ref_bond,
+        settlement_date=settle_dt,
+        mode=mode,  # type: ignore[arg-type]
+    )
+
+    if out is not None:
+        out.parent.mkdir(parents=True, exist_ok=True)
+        out.write_bytes(canonical_json_bytes(res.model_dump(mode="json")))
+
+    table = Table(title=f"Bondsmith Demand Analysis ({res.auction_mode.value})")
+    table.add_column("Metric", style="cyan")
+    table.add_column("Value", style="white")
+    table.add_row("Issue ID", res.issue_id)
+    table.add_row("Issue Size", f"{res.issue_size:,.2f}")
+    table.add_row("Total Bid Qty", f"{res.total_bid_quantity:,.2f}")
+    table.add_row("Bid-to-Cover", f"{res.bid_to_cover:.4f}x")
+    table.add_row(
+        "Clearing Price", f"{res.clearing_price:.6f}" if res.clearing_price is not None else "N/A"
+    )
+    table.add_row(
+        "Clearing Yield",
+        f"{res.clearing_yield * 100:.4f}%" if res.clearing_yield is not None else "N/A",
+    )
+    table.add_row(
+        "Arc Elasticity", f"{res.arc_elasticity:.4f}" if res.arc_elasticity is not None else "N/A"
+    )
+    table.add_row(
+        "Point Elasticity",
+        f"{res.point_elasticity:.4f}" if res.point_elasticity is not None else "N/A",
+    )
+    console.print(table)
+
+
+@app.command()
+def scenario(
+    portfolio: Annotated[Path, typer.Argument(help="Portfolio term sheets file.")],
+    shock: Annotated[
+        str,
+        typer.Option(
+            "--shock", help="Shock spec e.g. +200bp, steepener, flattener, spread:+150bp."
+        ),
+    ] = "+100bp",
+    curve_file: Annotated[
+        Path | None,
+        typer.Option("--curve", help="Optional par/zero curve file (defaults to sample NSS)."),
+    ] = None,
+    settle: Annotated[
+        str | None,
+        typer.Option("--settle", help="Settlement date YYYY-MM-DD."),
+    ] = None,
+    out: Annotated[
+        Path | None,
+        typer.Option("--out", help="Optional output JSON file for ScenarioResult."),
+    ] = None,
+) -> None:
+    """Revalue a bond portfolio under a curve shock vs duration+convexity attribution."""
+    from bondsmith.curves import bootstrap_curve
+    from bondsmith.scenarios import parse_shock_spec, run_scenario
+    from bondsmith.sim.nss_base import DEFAULT_VALUATION_DATE, sample_base_curve
+
+    p_bundle = ingest_file(portfolio)
+    if not p_bundle.term_sheets:
+        console.print(f"[red]No valid TermSheets in {portfolio}[/red]")
+        raise typer.Exit(code=1)
+
+    c_bundle = ingest_file(curve_file) if curve_file is not None else None
+    cfg_dt = (
+        c_bundle.curve_points[0].as_of_date
+        if c_bundle is not None and c_bundle.curve_points
+        else DEFAULT_VALUATION_DATE
+    )
+    settle_dt = resolve_settlement_date(
+        cli_valuation_date=_parse_iso_opt(settle),
+        config_valuation_date=cfg_dt,
+    )
+    if c_bundle is not None:
+        base_curve = bootstrap_curve(c_bundle.curve_points, as_of_date=settle_dt)
+    else:
+        base_curve = sample_base_curve(settle_dt)
+
+    shock_obj = parse_shock_spec(shock)
+    res = run_scenario(p_bundle.term_sheets, base_curve, shock_obj, settle_dt)
+
+    if out is not None:
+        out.parent.mkdir(parents=True, exist_ok=True)
+        out.write_bytes(canonical_json_bytes(res.model_dump(mode="json")))
+
+    table = Table(title=f"Bondsmith Scenario: {res.scenario_name}")
+    table.add_column("Metric", style="cyan")
+    table.add_column("Value", style="white")
+    table.add_row("Bonds", str(len(res.bond_impacts)))
+    table.add_row("Base Portfolio PV", f"{res.base_portfolio_pv:,.6f}")
+    table.add_row("Shocked Portfolio PV", f"{res.shocked_portfolio_pv:,.6f}")
+    table.add_row("Full Reval P&L", f"{res.pnl_full_reval:+,.6f}")
+    table.add_row("Dur+Conv Approx P&L", f"{res.pnl_dur_conv_approx:+,.6f}")
+    table.add_row("Approx Error", f"{res.approx_error:+,.8f}")
+    console.print(table)
+
+
+@app.command()
 def demo(
     data_dir: Annotated[
         Path,

@@ -21,3 +21,7 @@ Target mandate: one-command `make run` completes end-to-end in `< 180 s` (`<= 17
 | Windows + Docker Desktop (`29.10.1`) | Warm (cached layers, non-recursive `chown`) | `mingw32-make run` (Git Bash) | `6` | Phase 2 review commit | Exit `0`; 51 tests + quick bench inside `bondsmith:test` |
 | Windows + Docker Desktop (`29.10.1`) | Phase 3 rebuild (`bondsmith:test`, incl. `test` group sync) | `mingw32-make run` (Git Bash) | `42.7` | Phase 3 pre-commit | Exit `0`; 68 passed, 1 skipped, 6 sample bonds priced (`6301f865...`) |
 | Windows + Docker Desktop (`29.10.1`) | Phase 4 rebuild (`bondsmith:test`, incl. simulated 1k + chaos) | `mingw32-make run` (Git Bash) | `43.7` | Phase 4 pre-commit | Exit `0`; 83 passed, 1 skipped, 1216 sample/chaos bonds priced (`85b8d436...`), 21 quarantined |
+
+### Cross-Platform Determinism Verification
+
+- **Linux (`ubuntu-latest` GitHub Actions `evaluator.yml` & `docker run --network=none`)** and **Windows 11 + Docker Desktop (`mingw32-make run`)** independently verified bit-identical `output_sha256` (`85b8d43676cbbae8eb047404095c2d5d5930193cb53c0a65272544e7...` on Phase 4 commit `007dbf9`) across all `1,216` sample/chaos bonds and `17` files.

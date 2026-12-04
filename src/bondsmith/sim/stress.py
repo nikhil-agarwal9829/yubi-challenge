@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 from datetime import date, timedelta
 
 from bondsmith.domain.enums import CouponType, InstrumentType
@@ -23,16 +24,15 @@ def apply_curve_shock(
         dz = dbps / 10000.0
         z_base = float(pt.zero_rate if pt.zero_rate is not None else 0.0)
         z_new = max(-0.45, z_base + dz)
-        par_new = (pt.par_yield + dz) if pt.par_yield is not None else None
         pts.append(
             CurvePoint(
                 curve_id=f"{curve.curve_id}_{name}",
                 as_of_date=curve.as_of_date,
                 tenor=pt.tenor,
                 tenor_years=pt.tenor_years,
-                par_yield=par_new,
+                par_yield=None,
                 zero_rate=z_new,
-                discount_factor=None,
+                discount_factor=math.exp(-z_new * pt.tenor_years),
             )
         )
     return Curve(

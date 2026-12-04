@@ -15,6 +15,7 @@ from bondsmith.curves import (
     fit_nss,
     price_off_curve,
 )
+from bondsmith.demand import analyze_demand, build_demand_curve
 from bondsmith.domain import (
     Bid,
     BondsmithError,
@@ -44,6 +45,7 @@ from bondsmith.pricing import (
     price_from_yield,
     solve_ytm,
 )
+from bondsmith.scenarios import CurveShock, parse_shock_spec, run_scenario
 from bondsmith.schedule import generate_schedule
 from bondsmith.version import __version__
 
@@ -60,6 +62,7 @@ __all__ = [
     "ConvergenceError",
     "Curve",
     "CurvePoint",
+    "CurveShock",
     "IngestionBundle",
     "IngestionError",
     "IngestionReport",
@@ -73,17 +76,21 @@ __all__ = [
     "ValuationDateError",
     "YTMResult",
     "__version__",
+    "analyze_demand",
     "bootstrap_curve",
     "bootstrap_from_bonds",
+    "build_demand_curve",
     "compute_accrued_interest",
     "compute_risk",
     "compute_zspread",
     "fit_nss",
     "generate_schedule",
     "ingest_file",
+    "parse_shock_spec",
     "price_bond",
     "price_from_yield",
     "price_off_curve",
     "resolve_settlement_date",
+    "run_scenario",
     "solve_ytm",
 ]

@@ -81,3 +81,37 @@ jobs:
 
       - name: Build runtime stage image
         run: docker build --target runtime -t bondsmith:runtime .
+
+  full-proof:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Verify container & action pins
+        run: python3 scripts/check_pins.py
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.11"
+
+      - name: Install uv
+        run: pip install --no-cache-dir uv==0.13.12
+
+      - name: Install frozen dependencies
+        env:
+          UV_PYTHON_DOWNLOADS: never
+        run: uv sync --frozen
+
+      - name: Run full proof suite (2,000-bond QuantLib, 500-bond Decimal, 2,000-bond backends)
+        env:
+          BONDSMITH_TEST_PROFILE: full
+        run: uv run pytest -q
+
+      - name: Upload full QuantLib parity_report.json artifact
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: full-proof-parity-report
+          path: benchmarks/parity_report.json

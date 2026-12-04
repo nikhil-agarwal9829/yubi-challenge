@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from datetime import date
 
 from bondsmith.conventions import DAY_COUNT_REGISTRY
@@ -9,14 +10,119 @@ from bondsmith.domain.enums import CouponType
 from bondsmith.domain.errors import ValidationError
 from bondsmith.domain.models import CashFlow, Curve, PricingResult, TermSheet
 from bondsmith.pricing.tbill import price_tbill
-from bondsmith.schedule import generate_schedule
+from bondsmith.schedule.cashflows import FastCashFlow, generate_schedule_fast
+
+
+def _date_from_m0(m0: int, day: int) -> date:
+    yr, mo0 = divmod(m0, 12)
+    return date(yr, mo0 + 1, day)
+
+
+def _try_fast_regular_schedule(
+    bond: TermSheet,
+    settlement_date: date,
+) -> tuple[list[float], list[float], float] | None:
+    """O(remaining) regular fixed-coupon schedule extraction without CashFlow allocations."""
+    if (
+        bond.coupon_type != CouponType.FIXED
+        or bond.frequency not in (1, 2, 4, 12)
+        or bond.business_day_convention != "Unadjusted"
+        or bond.preset is not None
+        or (bond.dated_date is not None and bond.dated_date != bond.issue_date)
+        or bond.first_coupon_date is not None
+        or bond.penultimate_coupon_date is not None
+        or bond.ex_coupon_days != 0
+        or bond.record_date_days is not None
+        or bond.end_of_month
+        or bond.amortisation_schedule is not None
+        or bond.day_count not in ("30/360_US", "30E/360", "ACT/365F", "ACT/360")
+        or settlement_date >= bond.maturity_date
+    ):
+        return None
+
+    issue = bond.issue_date
+    mat = bond.maturity_date
+    if issue.day > 28 or mat.day != issue.day:
+        return None
+
+    step = 12 // bond.frequency
+    total_months = (mat.year - issue.year) * 12 + (mat.month - issue.month)
+    if total_months <= 0 or total_months % step != 0:
+        return None
+
+    n_periods = total_months // step
+    day = issue.day
+    anchor_m0 = issue.year * 12 + (issue.month - 1)
+    settle_m0 = settlement_date.year * 12 + (settlement_date.month - 1)
+
+    j_first = max(0, (settle_m0 - anchor_m0) // step - 1)
+    while (
+        j_first < n_periods
+        and _date_from_m0(anchor_m0 + (j_first + 1) * step, day) <= settlement_date
+    ):
+        j_first += 1
+    if j_first >= n_periods:
+        return None
+
+    a_cur = _date_from_m0(anchor_m0 + j_first * step, day)
+    cpn_rate = float(bond.coupon_rate or 0.0)
+    face = float(bond.face_value)
+    redemption = float(bond.redemption_value if bond.redemption_value is not None else face)
+    is_30_360 = bond.day_count.startswith("30")
+    denom = 360.0 if bond.day_count == "ACT/360" else 365.0
+
+    if settlement_date <= issue:
+        accrued = 0.0
+        dt_acc = 0.0
+    elif is_30_360:
+        dt_acc = DAY_COUNT_REGISTRY.get(bond.day_count).year_fraction(
+            a_cur, settlement_date, freq=bond.frequency
+        )
+        accrued = cpn_rate * face * dt_acc
+    else:
+        dt_acc = (settlement_date - a_cur).days / denom
+        accrued = cpn_rate * face * dt_acc
+
+    times: list[float] = []
+    amounts: list[float] = []
+    cum_t = 0.0
+    if is_30_360:
+        period_dcf = 1.0 / bond.frequency
+        cpn_amt = cpn_rate * face * period_dcf
+        dt_first = max(0.0, period_dcf - dt_acc)
+        cum_t = dt_first
+        n_rem = n_periods - j_first
+        for r_idx in range(n_rem):
+            if r_idx > 0:
+                cum_t += period_dcf
+            amt = cpn_amt + (redemption if r_idx == n_rem - 1 else 0.0)
+            if amt != 0.0:
+                times.append(cum_t)
+                amounts.append(amt)
+    else:
+        prev_d = settlement_date
+        for j in range(j_first, n_periods):
+            a_j = _date_from_m0(anchor_m0 + j * step, day)
+            b_j = _date_from_m0(anchor_m0 + (j + 1) * step, day)
+            cpn_amt = cpn_rate * face * ((b_j - a_j).days / denom)
+            amt = cpn_amt + (redemption if j == n_periods - 1 else 0.0)
+            dt = (
+                ((b_j - a_j).days / denom) - dt_acc if j == j_first else (b_j - prev_d).days / denom
+            )
+            cum_t += max(0.0, dt)
+            if amt != 0.0:
+                times.append(cum_t)
+                amounts.append(amt)
+            prev_d = b_j
+
+    return times, amounts, accrued
 
 
 def compute_accrued_interest(
     bond: TermSheet,
     settlement_date: date,
     *,
-    schedule: list[CashFlow] | None = None,
+    schedule: Sequence[CashFlow | FastCashFlow] | None = None,
 ) -> float:
     """Compute accrued interest for a bond at settlement_date.
 
@@ -34,10 +140,10 @@ def compute_accrued_interest(
     if settlement_date <= start_anchor:
         return 0.0
 
-    cfs = (
+    cfs: Sequence[CashFlow | FastCashFlow] = (
         schedule
         if schedule is not None
-        else generate_schedule(bond, settlement_date=settlement_date)
+        else generate_schedule_fast(bond, settlement_date=settlement_date)
     )
     dcc = DAY_COUNT_REGISTRY.get(bond.day_count)
 
@@ -85,7 +191,7 @@ def extract_remaining_cashflows_and_times(
     bond: TermSheet,
     settlement_date: date,
     *,
-    schedule: list[CashFlow] | None = None,
+    schedule: Sequence[CashFlow | FastCashFlow] | None = None,
 ) -> tuple[list[float], list[float], float]:
     """Return (cumulative_years_t_k, cashflow_amounts_cf_k, accrued_interest).
 
@@ -98,11 +204,15 @@ def extract_remaining_cashflows_and_times(
             f"settlement_date {settlement_date} outside [{bond.issue_date}, {bond.maturity_date}]"
         )
 
-    cfs = (
-        schedule
-        if schedule is not None
-        else generate_schedule(bond, settlement_date=settlement_date)
-    )
+    if schedule is None:
+        fast = _try_fast_regular_schedule(bond, settlement_date)
+        if fast is not None:
+            return fast
+        cfs: Sequence[CashFlow | FastCashFlow] = generate_schedule_fast(
+            bond, settlement_date=settlement_date
+        )
+    else:
+        cfs = schedule
     accrued = compute_accrued_interest(bond, settlement_date, schedule=cfs)
     dcc = DAY_COUNT_REGISTRY.get(bond.day_count)
     eff_freq = bond.frequency if bond.frequency > 0 else 1

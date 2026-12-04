@@ -92,6 +92,8 @@ def test_cli_subcommands_smoke(tmp_path: Path) -> None:
     assert (out_dir / "output_hash.txt").is_file()
 
     sample_out = tmp_path / "sample_out"
-    sample_res = runner.invoke(app, ["run", "--skip-tests", "--out", str(sample_out)])
+    sample_res = runner.invoke(
+        app, ["run", "--skip-tests", "--skip-bench", "--out", str(sample_out)]
+    )
     assert sample_res.exit_code == 0
     assert (sample_out / "output_hash.txt").is_file()

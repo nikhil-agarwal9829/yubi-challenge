@@ -594,7 +594,7 @@ def run(
             if proc.returncode != 0:
                 raise typer.Exit(code=proc.returncode)
         if not skip_bench:
-            bench(quick=True)
+            bench(quick=True, repeats=3)
 
     table = Table(title="Bondsmith Run Summary")
     table.add_column("Metric", style="cyan")
@@ -633,7 +633,43 @@ def bench(
     report = run_benchmark_suite(
         quick=quick, max_n=max_n, repeats=repeats, out_json=out_json, out_md=out_md
     )
-    table = Table(title=f"Bondsmith Benchmark Summary ({report['mode']})")
+    env_label = report.get("environment", {}).get("environment_label", "Host")
+
+    e2e = report.get("end_to_end_cold") or {}
+    e2e_het = e2e.get("heterogeneous") or {}
+    e2e_reg = e2e.get("regular_fastpath") or {}
+    if e2e_het or e2e_reg:
+        e2e_table = Table(
+            title=f"Bondsmith End-to-End Cold Summary ({report['mode']}, {env_label})"
+        )
+        for col in ("Portfolio", "Scale", "Backend", "Median bonds/s", "Median sec", "Speedup"):
+            e2e_table.add_column(
+                col,
+                justify="right"
+                if col in ("Scale", "Median bonds/s", "Median sec", "Speedup")
+                else "left",
+            )
+        for portfolio_name, scale_dict in (
+            ("heterogeneous", e2e_het),
+            ("regular_fastpath", e2e_reg),
+        ):
+            for scale_k, bmap in scale_dict.items():
+                for bname in ("scalar", "numpy", "numba"):
+                    if bname not in bmap:
+                        continue
+                    d = bmap[bname]
+                    sp = d.get("speedup_vs_scalar")
+                    e2e_table.add_row(
+                        portfolio_name,
+                        f"{int(scale_k):,}",
+                        bname,
+                        f"{d['bonds_per_sec_median']:,.0f}",
+                        f"{d['median_sec']:.4f}s",
+                        f"{sp:.1f}x" if sp is not None else "-",
+                    )
+        console.print(e2e_table)
+
+    table = Table(title=f"Bondsmith Kernel Summary ({report['mode']}, {env_label})")
     for col in ("Scale", "Op", "Backend", "Median bonds/s", "Speedup"):
         table.add_column(
             col, justify="right" if col in ("Scale", "Median bonds/s", "Speedup") else "left"

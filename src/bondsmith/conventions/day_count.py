@@ -8,15 +8,22 @@ from datetime import date
 
 from bondsmith.conventions.registry import Registry
 
+_MONTH_DAYS = (0, 31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31)
+
+
+def _days_in_month(year: int, month: int) -> int:
+    if month == 2 and (year % 4 == 0 and (year % 100 != 0 or year % 400 == 0)):
+        return 29
+    return _MONTH_DAYS[month]
+
 
 def add_months(d: date, months: int, *, end_of_month: bool = False) -> date:
     """Shift date `d` by `months` (positive or negative), clamping to month-end."""
     total_months = (d.year * 12 + (d.month - 1)) + months
     year, month0 = divmod(total_months, 12)
     month = month0 + 1
-    last_day = calendar.monthrange(year, month)[1]
-    is_src_eom = d.day == calendar.monthrange(d.year, d.month)[1]
-    if end_of_month and is_src_eom:
+    last_day = _days_in_month(year, month)
+    if end_of_month and d.day == _days_in_month(d.year, d.month):
         return date(year, month, last_day)
     return date(year, month, min(d.day, last_day))
 

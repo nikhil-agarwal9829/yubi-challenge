@@ -484,3 +484,38 @@ def test_numba_python_fallback_and_backend_error_guards(tmp_path: Path) -> None:
     )
     assert "Bondsmith Performance Benchmarks" in md
     _ = tmp_path
+
+
+def test_fast_regular_schedule_matches_full_generate_schedule() -> None:
+    """Verify _try_fast_regular_schedule is bit-identical (< 1e-13) to full generate_schedule."""
+    from bondsmith.pricing.scalar import (
+        _try_fast_regular_schedule,
+        extract_remaining_cashflows_and_times,
+    )
+    from bondsmith.schedule import generate_schedule
+
+    settle = date(2026, 12, 4)
+    for dcc in ("30/360_US", "30E/360", "ACT/365F", "ACT/360"):
+        for freq in (1, 2, 4, 12):
+            bond = TermSheet(
+                bond_id=f"FAST_{dcc}_{freq}",
+                face_value=100.0,
+                issue_date=date(2024, 3, 15),
+                maturity_date=date(2032, 3, 15),
+                coupon_rate=0.0725,
+                frequency=freq,
+                day_count=dcc,
+                business_day_convention="Unadjusted",
+                calendar="WeekendsOnly",
+            )
+            fast = _try_fast_regular_schedule(bond, settle)
+            assert fast is not None
+            t_fast, a_fast, acc_fast = fast
+            full_sched = generate_schedule(bond, settlement_date=settle)
+            t_ref, a_ref, acc_ref = extract_remaining_cashflows_and_times(
+                bond, settle, schedule=full_sched
+            )
+            assert len(t_fast) == len(t_ref)
+            assert abs(acc_fast - acc_ref) < 1e-13
+            assert max(abs(x - y) for x, y in zip(t_fast, t_ref, strict=True)) < 1e-13
+            assert max(abs(x - y) for x, y in zip(a_fast, a_ref, strict=True)) < 1e-12

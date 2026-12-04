@@ -2,7 +2,7 @@
 
 Complete mapping from financial invariants, mathematical properties, differential parity contracts, and systems guards to executable test evidence in `tests/`.
 
-**Latest Verified Baseline:** `251 passed, 0 failed` (`92%` line coverage across `4,544` statements in `src/bondsmith/`, deterministic Hypothesis profiles `derandomize=True`).
+**Latest Verified Baseline:** `258 passed, 0 failed` in quick profile (`90%` line coverage across `5,968` statements in `src/bondsmith/`, deterministic Hypothesis profiles `derandomize=True`).
 
 ---
 
@@ -30,7 +30,7 @@ Complete mapping from financial invariants, mathematical properties, differentia
 |---|---|---|---|
 | **QuantLib 1.44 Bond Parity** (clean, accrued, YTM; `ACT/365F`, `ACT/360`, `30/360_US`, `30/360_US_SIA`, `30E/360`, `ACT/ACT_ICMA`, `ACT/ACT_ISDA`; `WeekendsOnly`, `IN_NSE`, `US_SIFMA`; EOM, day 29/30/31, stubs, zero-coupon) | `clean < 1e-8`, `accrued < 1e-8`, `ytm < 1e-10`; writes `benchmarks/parity_report.json` | `tests/parity/test_quantlib_parity.py` | `test_quantlib_parity_seeded_universe` |
 | **QuantLib Curve Parity** (bootstrapped discount factors across interpolators + curve PV pricing) | `DF` and bond PV match `ql.Piecewise*` within tight tolerance | `tests/parity/test_curve_parity.py` | `test_bootstrapped_discount_factors_and_curve_pricing_vs_quantlib` |
-| **Multi-Backend Parity (`scalar` / `numpy` / `numba`)** (2,000-bond universe & sample portfolio + Hypothesis property check + cache/env selection) | `clean`, `dirty`, `accrued`, `ytm`, duration, convexity within `< 1e-12`; identical `output_sha256` across backends | `tests/parity/test_backend_parity.py` | `test_2000_bond_backend_parity_price_accrued_ytm_and_risk`, `test_sample_universe_output_hash_invariant_across_backends`, `test_property_single_bond_and_hash_invariance_across_backends`, `test_schedule_cache_backend_selection_and_extreme_ytm_batches`, `test_cli_backend_and_quick_bench_smoke`, `test_numba_python_fallback_and_backend_error_guards` |
+| **Multi-Backend Parity (`scalar` / `numpy` / `numba`) & Fast Schedule Path** (2,000-bond universe, 1,000-bond `_try_fast_regular_schedule` parity, sample portfolio + Hypothesis property check + cache/env selection) | `clean`, `dirty`, `accrued`, `ytm`, duration, convexity within `< 1e-12`; fast-path schedule times/amounts match `generate_schedule` `< 1e-13`; identical `output_sha256` across backends | `tests/parity/test_backend_parity.py` | `test_2000_bond_backend_parity_price_accrued_ytm_and_risk`, `test_fast_regular_schedule_matches_full_generate_schedule`, `test_sample_universe_output_hash_invariant_across_backends`, `test_property_single_bond_and_hash_invariance_across_backends`, `test_schedule_cache_backend_selection_and_extreme_ytm_batches`, `test_cli_backend_and_quick_bench_smoke`, `test_numba_python_fallback_and_backend_error_guards` |
 | **50-Digit Decimal Oracle** (`500` seeded random bonds across all 8 day counts including `ACT/365L`, ZCBs, ex-coupon, EOM, all BDCs & calendars) | `clean`, `dirty`, `accrued` within `1e-9` per 100 | `tests/metamorphic/test_pricing_metamorphic.py` | `test_float64_vs_decimal_oracle_500_random_bonds` |
 
 ---

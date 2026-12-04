@@ -24,7 +24,27 @@ Target mandate: one-command `make run` completes end-to-end in `< 180 s` (`<= 17
 | Windows + Docker Desktop (`29.10.1`) | Phase 5 rebuild (`bondsmith:test`, LF-only writers, demand + scenarios) | `mingw32-make run` (Git Bash) | `88.2` | `56077ec` | Exit `0`; 201 passed, 1 skipped, 1216 priced (`d525dfa8...`), `59.8s` wheel download |
 | Windows + Docker Desktop (`29.10.1`) | Phase 5 review fix (`bondsmith:test`, economic arc/PCHIP point elasticity, `GOI_2036_730`) | `mingw32-make run` (Git Bash) | `84.4` | `1eaf1d2` | Exit `0`; 204 passed, 1 skipped, 1216 priced (`56906615...`), `51.1s` wheel download |
 | Windows + Docker Desktop (`29.10.1`) | Phase 6 (`bondsmith:test`, metamorphic, fuzz, 500-bond Decimal, 2-proc determinism, 92% cov) | `mingw32-make run` (Git Bash) | `92.2` | `b03ab73` | Exit `0`; 250 passed, 1 skipped, 1216 priced (`56906615...`), `54.0s` wheel download |
-| Windows + Docker Desktop (`29.10.1`) | Phase 7 (`bondsmith:test`, pre-warmed Numba, 10k quick bench, backend-invariant hash) | `mingw32-make run` (Git Bash) | `40.2` (`101.7` wheel sync) | Phase 7 commit | Exit `0`; 256 passed (`27.99s` pytest), 1 skipped, 1216 priced (`920b1cdd...`), Numba 10k risk `4.09M/s` (`23.2x`) |
+| Windows + Docker Desktop (`29.10.1`) | Phase 7 (`bondsmith:test`, pre-warmed Numba, 10k quick bench, backend-invariant hash) | `mingw32-make run` (Git Bash) | `40.2` (`101.7` wheel sync) | `0b1a1ab` | Exit `0`; 256 passed (`27.99s` pytest), 1 skipped, 1216 priced (`920b1cdd...`), Numba 10k risk `4.09M/s` (`23.2x`) |
+| Windows + Docker Desktop (`29.10.1`) | Phase 7 review (`bondsmith:test`, cold E2E quick-bench, sub-30s container pytest) | `mingw32-make run` | `50.61` (`~66` incl. 15.5s wheel sync) | Phase 7 review | Exit `0`; `29.31s` container pytest (`257` passed, `1` skipped), `1216` priced (`920b1cdd...`) |
+
+## Linux Docker Container Quick-Bench (`10k` Bonds, `bondsmith:test`, `x86_64`)
+
+Separate Linux container environment table (never mixed with `Windows Host (AMD64)` tables in [RESULTS.md](../benchmarks/RESULTS.md)). All metrics captured inside `docker run --rm bondsmith:test` (`Quick` mode, `repeats=3`, pre-warmed Numba cache):
+
+| Suite Tier | Operation / Portfolio | Backend | Median Throughput | Median Duration | Speedup vs Scalar |
+|---|---|---|---:|---:|---:|
+| End-to-End Cold (`use_cache=False`) | Heterogeneous `10,000` | `scalar` | `8,996 bonds/s` | `1.1116 s` | `1.0x` |
+| End-to-End Cold (`use_cache=False`) | Heterogeneous `10,000` | `numpy` | `9,027 bonds/s` | `1.1078 s` | `1.0x` |
+| End-to-End Cold (`use_cache=False`) | Heterogeneous `10,000` | `numba` | `8,898 bonds/s` | `1.1239 s` | `1.0x` |
+| Kernel (Warm SoA Schedule) | `price` (`10,000`) | `scalar` | `470,662 bonds/s` | — | `1.0x` |
+| Kernel (Warm SoA Schedule) | `price` (`10,000`) | `numpy` | `722,635 bonds/s` | — | `1.5x` |
+| Kernel (Warm SoA Schedule) | `price` (`10,000`) | `numba` | `4,815,345 bonds/s` | — | `10.2x` |
+| Kernel (Warm SoA Schedule) | `ytm` (`10,000`) | `scalar` | `65,621 bonds/s` | — | `1.0x` |
+| Kernel (Warm SoA Schedule) | `ytm` (`10,000`) | `numpy` | `98,338 bonds/s` | — | `1.5x` |
+| Kernel (Warm SoA Schedule) | `ytm` (`10,000`) | `numba` | `501,580 bonds/s` | — | `7.6x` |
+| Kernel (Warm SoA Schedule) | `risk` (`10,000`, `risk >= price`) | `scalar` | `197,130 bonds/s` | — | `1.0x` |
+| Kernel (Warm SoA Schedule) | `risk` (`10,000`, `risk >= price`) | `numpy` | `507,042 bonds/s` | — | `2.6x` |
+| Kernel (Warm SoA Schedule) | `risk` (`10,000`, `risk >= price`) | `numba` | `4,638,836 bonds/s` | — | `23.5x` |
 
 ### Cross-Platform Determinism Verification
 

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from datetime import date, timedelta
 from typing import Literal
 
@@ -67,18 +68,32 @@ def _is_in_ex_period(
     return ex_start <= settlement_date < coupon_date
 
 
-def generate_schedule(
+@dataclass(frozen=True, slots=True)
+class FastCashFlow:
+    """Lightweight immutable cash-flow record bypassing Pydantic validation for hot loops."""
+
+    period_index: int
+    accrual_start: date
+    accrual_end: date
+    payment_date: date
+    reference_start: date
+    reference_end: date
+    dcf: float
+    coupon_rate: float
+    coupon_amount: float
+    principal_amount: float
+    total_amount: float
+    is_ex_dividend: bool
+    is_stub: bool
+
+
+def generate_schedule_fast(
     bond: TermSheet,
     *,
     settlement_date: date | None = None,
     direction: Literal["backward", "forward"] = "backward",
-) -> list[CashFlow]:
-    """Generate canonical CashFlow list for a TermSheet.
-
-    Accrual dates remain unadjusted; payment dates are adjusted by the
-    registered business-day convention and holiday calendar (with optional
-    preset maturity_bdc for Indian G-Sec/SEBI corporate maturity Preceding rule).
-    """
+) -> list[FastCashFlow]:
+    """Generate lightweight FastCashFlow tuples identically to generate_schedule."""
     dcc = DAY_COUNT_REGISTRY.get(bond.day_count)
     bdc = BDC_REGISTRY.get(bond.business_day_convention)
     cal = CALENDAR_REGISTRY.get(bond.calendar)
@@ -108,7 +123,7 @@ def generate_schedule(
     remaining_redemption = float(
         bond.redemption_value if bond.redemption_value is not None else bond.face_value
     )
-    cash_flows: list[CashFlow] = []
+    cash_flows: list[FastCashFlow] = []
     n_periods = len(periods)
 
     for idx, p in enumerate(periods, start=1):
@@ -133,7 +148,6 @@ def generate_schedule(
             is_last,
             remaining_redemption,
         )
-        # Reduce outstanding notional proportionally if amortising
         if bond.amortisation_schedule and principal_amt > 0.0:
             redemption_total = float(
                 bond.redemption_value if bond.redemption_value is not None else bond.face_value
@@ -149,7 +163,7 @@ def generate_schedule(
         )
 
         cash_flows.append(
-            CashFlow(
+            FastCashFlow(
                 period_index=idx,
                 accrual_start=p.accrual_start,
                 accrual_end=p.accrual_end,
@@ -167,3 +181,35 @@ def generate_schedule(
         )
 
     return cash_flows
+
+
+def generate_schedule(
+    bond: TermSheet,
+    *,
+    settlement_date: date | None = None,
+    direction: Literal["backward", "forward"] = "backward",
+) -> list[CashFlow]:
+    """Generate canonical CashFlow list for a TermSheet.
+
+    Accrual dates remain unadjusted; payment dates are adjusted by the
+    registered business-day convention and holiday calendar (with optional
+    preset maturity_bdc for Indian G-Sec/SEBI corporate maturity Preceding rule).
+    """
+    return [
+        CashFlow(
+            period_index=cf.period_index,
+            accrual_start=cf.accrual_start,
+            accrual_end=cf.accrual_end,
+            payment_date=cf.payment_date,
+            reference_start=cf.reference_start,
+            reference_end=cf.reference_end,
+            dcf=cf.dcf,
+            coupon_rate=cf.coupon_rate,
+            coupon_amount=cf.coupon_amount,
+            principal_amount=cf.principal_amount,
+            total_amount=cf.total_amount,
+            is_ex_dividend=cf.is_ex_dividend,
+            is_stub=cf.is_stub,
+        )
+        for cf in generate_schedule_fast(bond, settlement_date=settlement_date, direction=direction)
+    ]

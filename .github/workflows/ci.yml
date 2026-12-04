@@ -1,0 +1,54 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  quality:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install uv
+        run: pip install --no-cache-dir uv==0.13.12
+
+      - name: Install frozen dependencies
+        run: uv sync --frozen
+
+      - name: Lint with ruff
+        run: |
+          uv run ruff check src tests
+          uv run ruff format --check src tests
+
+      - name: Typecheck with mypy --strict
+        run: uv run mypy --strict src
+
+      - name: Run tests (quick profile)
+        env:
+          BONDSMITH_TEST_PROFILE: quick
+        run: uv run pytest -q --cov=src --cov-report=term-missing
+
+  docker:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Build test stage image
+        run: docker build --target test -t bondsmith:test .
+
+      - name: Run end-to-end smoke in test container
+        run: |
+          docker run --rm bondsmith:test sh -c "bondsmith --version && bondsmith simulate --n 1000 --seed 42 --out /tmp/sample && bondsmith demo --data-dir /tmp/sample && BONDSMITH_TEST_PROFILE=quick pytest -q && bondsmith bench --quick"
+
+      - name: Build runtime stage image
+        run: docker build --target runtime -t bondsmith:runtime .

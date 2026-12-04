@@ -1,0 +1,80 @@
+"""Phase 1 smoke tests for package imports and CLI --version."""
+
+from __future__ import annotations
+
+import importlib
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+from typer.testing import CliRunner
+
+import bondsmith
+from bondsmith.cli import app
+from bondsmith.output import canonical_json_bytes, sha256_hex
+
+MODULES = [
+    "bondsmith",
+    "bondsmith.version",
+    "bondsmith.output",
+    "bondsmith.cli",
+    "bondsmith.domain",
+    "bondsmith.ingest",
+    "bondsmith.conventions",
+    "bondsmith.schedule",
+    "bondsmith.pricing",
+    "bondsmith.curves",
+    "bondsmith.demand",
+    "bondsmith.scenarios",
+    "bondsmith.sim",
+    "bondsmith.api",
+    "bondsmith.api.app",
+]
+
+
+@pytest.mark.parametrize("module_name", MODULES)
+def test_module_importable(module_name: str) -> None:
+    """Every planned package module is importable."""
+    mod = importlib.import_module(module_name)
+    assert mod is not None
+
+
+def test_cli_version_flag() -> None:
+    """`bondsmith --version` exits 0 and prints package version."""
+    proc = subprocess.run(
+        [sys.executable, "-m", "bondsmith.cli", "--version"],
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    assert bondsmith.__version__ in proc.stdout
+
+
+def test_output_hash_deterministic() -> None:
+    """Canonical JSON serialization and SHA-256 hashing are deterministic."""
+    a = sha256_hex(canonical_json_bytes({"b": 2, "a": 1}))
+    b = sha256_hex(canonical_json_bytes({"a": 1, "b": 2}))
+    assert a == b
+    assert len(a) == 64
+
+
+def test_cli_subcommands_smoke(tmp_path: Path) -> None:
+    """CLI --version, simulate, demo, and bench --quick execute cleanly."""
+    runner = CliRunner()
+
+    ver_res = runner.invoke(app, ["--version"])
+    assert ver_res.exit_code == 0
+    assert bondsmith.__version__ in ver_res.stdout
+
+    sim_res = runner.invoke(app, ["simulate", "--n", "10", "--seed", "7", "--out", str(tmp_path)])
+    assert sim_res.exit_code == 0
+    assert (tmp_path / "manifest_phase1.json").exists()
+
+    demo_res = runner.invoke(app, ["demo", "--data-dir", str(tmp_path)])
+    assert demo_res.exit_code == 0
+    assert "Output SHA-256" in demo_res.stdout
+
+    bench_res = runner.invoke(app, ["bench", "--quick"])
+    assert bench_res.exit_code == 0
+    assert "Benchmark (quick)" in bench_res.stdout

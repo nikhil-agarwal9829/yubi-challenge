@@ -1,0 +1,69 @@
+# syntax=docker/dockerfile:1
+
+FROM python:3.11-slim@sha256:7032841967d07aa3353905945dc186901c89b6b319c61425f4439f677a4a8a34 AS base
+
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    PIP_DISABLE_PIP_VERSION_CHECK=1
+
+RUN groupadd --gid 10001 bondsmith \
+    && useradd --uid 10001 --gid 10001 --create-home --shell /bin/bash bondsmith
+
+WORKDIR /app
+
+FROM base AS builder
+
+RUN pip install --no-cache-dir uv==0.13.12
+
+COPY pyproject.toml uv.lock ./
+RUN uv sync --frozen --no-dev --no-install-project
+
+COPY README.md ./
+COPY src ./src
+RUN uv sync --frozen --no-dev
+
+FROM builder AS test
+
+RUN uv sync --frozen
+
+COPY tests ./tests
+COPY benchmarks ./benchmarks
+COPY data ./data
+COPY docs ./docs
+COPY scripts ./scripts
+COPY Makefile ./
+
+ENV PATH="/app/.venv/bin:$PATH" \
+    NUMBA_CACHE_DIR="/home/bondsmith/.cache/numba"
+
+RUN mkdir -p /home/bondsmith/.cache/numba \
+    && chown -R bondsmith:bondsmith /app /home/bondsmith/.cache/numba
+
+USER bondsmith
+
+RUN python -c "import numba, numpy; print('numba', numba.__version__, 'numpy', numpy.__version__)"
+
+CMD ["bondsmith", "--version"]
+
+FROM base AS runtime
+
+COPY --from=builder --chown=bondsmith:bondsmith /app/.venv /app/.venv
+COPY --from=builder --chown=bondsmith:bondsmith /app/src /app/src
+COPY --chown=bondsmith:bondsmith data /app/data
+
+ENV PATH="/app/.venv/bin:$PATH" \
+    NUMBA_CACHE_DIR="/home/bondsmith/.cache/numba"
+
+RUN mkdir -p /home/bondsmith/.cache/numba \
+    && chown -R bondsmith:bondsmith /home/bondsmith/.cache/numba
+
+USER bondsmith
+
+RUN python -c "import numba, numpy; print('numba', numba.__version__, 'numpy', numpy.__version__)"
+
+EXPOSE 8000
+
+HEALTHCHECK --interval=15s --timeout=3s --start-period=10s --retries=3 \
+    CMD python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/v1/health')"
+
+CMD ["uvicorn", "bondsmith.api.app:app", "--host", "0.0.0.0", "--port", "8000"]

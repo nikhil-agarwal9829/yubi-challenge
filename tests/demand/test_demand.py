@@ -13,8 +13,9 @@ from hypothesis import strategies as st
 from typer.testing import CliRunner
 
 from bondsmith.cli import app
-from bondsmith.demand import analyze_demand
-from bondsmith.domain import AuctionMode, Bid, TermSheet
+from bondsmith.demand import analyze_demand, midpoint_arc_elasticity, point_elasticity
+from bondsmith.domain import AuctionMode, Bid, DemandPoint, TermSheet
+from bondsmith.ingest import ingest_file
 
 
 def _ref_bond() -> TermSheet:
@@ -184,3 +185,90 @@ def test_demand_cli_and_holdout_seed(tmp_path: Path) -> None:
     h_res = analyze_demand(hold_bids, 2500.0, bond=_ref_bond(), settlement_date=date(2026, 12, 4))
     assert h_res.clearing_price is not None
     assert h_res.arc_elasticity is not None and h_res.arc_elasticity < 0.0
+
+
+def test_linear_demand_exact_arc_and_point_elasticity() -> None:
+    """Linear demand Q(P) = a - bP recovers exact arc and point elasticity < 1e-6."""
+    a, b = 3000.0, 20.0
+    prices = [90.0 + 1.0 * i for i in range(21)]  # [90..110], 21 pts (>= 8 triggers PAVA+PCHIP)
+    curve = [DemandPoint(price=p, cumulative_quantity=a - b * p) for p in prices]
+
+    p_ref = 100.0
+    q_ref = a - b * p_ref
+    expected_el = -b * (p_ref / q_ref)  # -20 * (100 / 1000) = -2.0
+
+    arc = midpoint_arc_elasticity(curve, p_ref=p_ref, price_window_pct=0.02)
+    pt = point_elasticity(curve, target_price=p_ref)
+    assert arc == pytest.approx(expected_el, abs=1e-10)
+    assert pt == pytest.approx(expected_el, abs=1e-6)
+
+    # Sparse linear curve (n < 8 direct PCHIP path) also recovers exact slope
+    sparse = [
+        DemandPoint(price=p, cumulative_quantity=a - b * p)
+        for p in (95.0, 98.0, 100.0, 103.0, 105.0)
+    ]
+    assert point_elasticity(sparse, target_price=p_ref) == pytest.approx(expected_el, abs=1e-6)
+
+
+def test_sample_bidbook_elasticity_benchmarks_and_dispersion() -> None:
+    """Sample bidbook GOI_2036_730 reproduces desk clearing, dispersion, and ±5/10/25bp values."""
+    repo_root = Path(__file__).resolve().parents[2]
+    bids = ingest_file(repo_root / "data" / "sample" / "bidbook.csv").bids
+    ts_path = repo_root / "data" / "sample" / "term_sheets" / "01_in_gsec_10y.yaml"
+    bond = ingest_file(ts_path).term_sheets[0]
+    assert bond.bond_id == bids[0].issue_id == "GOI_2036_730"
+
+    issue_size = round(0.65 * sum(b.quantity for b in bids), 2)
+    res = analyze_demand(bids, issue_size, bond=bond, settlement_date=date(2026, 12, 4))
+
+    assert res.warnings == []
+    assert res.clearing_price == pytest.approx(95.3438, abs=0.02)
+    assert res.clearing_yield == pytest.approx(0.07984, abs=1e-5)
+    assert res.arc_window_bps == 10.0
+    assert res.arc_price_window is not None
+    assert res.demand_per_bp is not None and 530.0 <= res.demand_per_bp <= 820.0
+    assert res.bid_yield_sd_bps == pytest.approx(12.87, abs=0.25)
+    assert res.bid_yield_iqr_bps == pytest.approx(17.30, abs=0.25)
+
+    assert res.arc_elasticity_by_window["5bp"] == pytest.approx(-53.7, rel=0.05)
+    assert res.arc_elasticity_by_window["10bp"] == pytest.approx(-62.6, rel=0.05)
+    assert res.arc_elasticity_by_window["25bp"] == pytest.approx(-52.3, rel=0.05)
+    assert res.arc_elasticity == pytest.approx(-62.6, rel=0.05)
+    assert res.point_elasticity is not None and -75.0 <= res.point_elasticity <= -45.0
+
+
+def test_bid_splitting_invariance_and_fallback_warning() -> None:
+    """Splitting bids into smaller lots at identical yields leaves elasticity invariant."""
+    repo_root = Path(__file__).resolve().parents[2]
+    bids = ingest_file(repo_root / "data" / "sample" / "bidbook.csv").bids
+    ts_path = repo_root / "data" / "sample" / "term_sheets" / "01_in_gsec_10y.yaml"
+    bond = ingest_file(ts_path).term_sheets[0]
+    issue_size = round(0.65 * sum(b.quantity for b in bids), 2)
+
+    base = analyze_demand(bids, issue_size, bond=bond, settlement_date=date(2026, 12, 4))
+
+    # Split every bid into 3 lots summing to the exact original quantity
+    split_bids: list[Bid] = []
+    for b in bids:
+        q1 = round(b.quantity * 0.25, 6)
+        q2 = round(b.quantity * 0.35, 6)
+        q3 = round(b.quantity - q1 - q2, 6)
+        for k, qk in enumerate((q1, q2, q3)):
+            split_bids.append(
+                Bid(
+                    issue_id=b.issue_id,
+                    investor_id=f"{b.investor_id}_{k}",
+                    bid_yield=b.bid_yield,
+                    quantity=qk,
+                )
+            )
+    split = analyze_demand(split_bids, issue_size, bond=bond, settlement_date=date(2026, 12, 4))
+
+    assert split.clearing_price == pytest.approx(base.clearing_price or 0.0, abs=1e-10)
+    assert split.arc_elasticity == pytest.approx(base.arc_elasticity or 0.0, abs=1e-10)
+    assert split.point_elasticity == pytest.approx(base.point_elasticity or 0.0, abs=1e-10)
+    assert split.demand_per_bp == pytest.approx(base.demand_per_bp or 0.0, abs=1e-10)
+
+    # Yield bids with bond=None emit explicit synthetic benchmark fallback warning
+    no_ts = analyze_demand(bids[:10], 500.0, bond=None)
+    assert no_ts.warnings and "synthetic 10Y" in no_ts.warnings[0]

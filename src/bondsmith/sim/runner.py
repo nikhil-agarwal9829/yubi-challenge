@@ -207,7 +207,7 @@ def _write_hand_readable_term_sheets(out_dir: Path) -> list[Path]:
         (
             "01_in_gsec_10y.yaml",
             {
-                "bond_id": "SAMPLE_IN_GSEC_10Y",
+                "bond_id": "GOI_2036_730",
                 "isin": "IN0020260011",
                 "name": "7.30% GS 2036",
                 "issuer": "Government of India",
@@ -217,8 +217,8 @@ def _write_hand_readable_term_sheets(out_dir: Path) -> list[Path]:
                 "instrument_type": "gsec",
                 "preset": "IN_GSEC",
                 "face_value": 100.0,
-                "issue_date": "2026-06-15",
-                "maturity_date": "2036-06-15",
+                "issue_date": "2026-12-04",
+                "maturity_date": "2036-12-04",
                 "coupon_type": "fixed",
                 "coupon_rate": 0.073,
                 "frequency": 2,

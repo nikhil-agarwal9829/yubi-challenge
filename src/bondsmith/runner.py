@@ -165,8 +165,6 @@ def run_folder(
             (ts for _, ts in all_bonds if ts.bond_id == all_bids[0].issue_id),
             None,
         )
-        if ref_bond is None:
-            ref_bond = next((ts for _, ts in all_bonds if ts.preset == "IN_GSEC"), None)
         d_settle: date | None = cfg_val_date or valuation_date
         if ref_bond is not None and d_settle is not None and d_settle < ref_bond.issue_date:
             d_settle = ref_bond.issue_date
@@ -177,6 +175,7 @@ def run_folder(
             settlement_date=d_settle,
             mode="uniform",
         )
+        pricing_warnings.extend(demand_res.warnings)
         demand_bytes = canonical_json_bytes(demand_res.model_dump(mode="json"))
         demand_sha256 = sha256_hex(demand_bytes)
         (out_dir / "demand.json").write_bytes(demand_bytes)

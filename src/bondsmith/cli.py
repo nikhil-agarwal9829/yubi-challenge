@@ -380,6 +380,10 @@ def demand(
         mode=mode,  # type: ignore[arg-type]
     )
 
+    if res.warnings:
+        for w_msg in res.warnings:
+            console.print(f"[yellow]WARNING:[/yellow] {w_msg}")
+
     if out is not None:
         out.parent.mkdir(parents=True, exist_ok=True)
         out.write_bytes(canonical_json_bytes(res.model_dump(mode="json")))
@@ -399,12 +403,28 @@ def demand(
         f"{res.clearing_yield * 100:.4f}%" if res.clearing_yield is not None else "N/A",
     )
     table.add_row(
-        "Arc Elasticity", f"{res.arc_elasticity:.4f}" if res.arc_elasticity is not None else "N/A"
+        f"Arc Elasticity (±{res.arc_window_bps or 10:.0f}bp)",
+        f"{res.arc_elasticity:.4f}" if res.arc_elasticity is not None else "N/A",
     )
     table.add_row(
         "Point Elasticity",
         f"{res.point_elasticity:.4f}" if res.point_elasticity is not None else "N/A",
     )
+    table.add_row(
+        "Demand Sensitivity (/bp)",
+        f"{res.demand_per_bp:,.2f}" if res.demand_per_bp is not None else "N/A",
+    )
+    if res.bid_yield_sd_bps is not None and res.bid_yield_iqr_bps is not None:
+        table.add_row(
+            "Bid Yield Dispersion",
+            f"SD {res.bid_yield_sd_bps:.2f} bp | IQR {res.bid_yield_iqr_bps:.2f} bp",
+        )
+    if res.arc_elasticity_by_window:
+        summary = " | ".join(
+            f"±{k}: {v:.2f}" if v is not None else f"±{k}: N/A"
+            for k, v in res.arc_elasticity_by_window.items()
+        )
+        table.add_row("Arc Sensitivity Table", summary)
     console.print(table)
 
 

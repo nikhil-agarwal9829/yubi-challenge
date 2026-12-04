@@ -41,6 +41,36 @@ def _fallback_benchmark_bond(as_of_date: date, ref_coupon: float) -> TermSheet:
     )
 
 
+def resolve_bidbook_reference(
+    bids: Sequence[Bid],
+    *,
+    bond: TermSheet | None = None,
+    settlement_date: date | None = None,
+) -> tuple[TermSheet | None, date | None, list[str]]:
+    """Resolve pricing reference bond and settlement date, emitting a warning on fallback."""
+    if not bids:
+        return bond, settlement_date, []
+
+    if bond is not None:
+        ref_settle = settlement_date if settlement_date is not None else bond.issue_date
+        return bond, ref_settle, []
+
+    has_yield_only = any(b.bid_price is None and b.bid_yield is not None for b in bids)
+    if not has_yield_only:
+        return None, settlement_date, []
+
+    yields = [float(b.bid_yield) for b in bids if b.bid_yield is not None]
+    avg_y = sum(yields) / len(yields) if yields else 0.07
+    ref_settle = settlement_date if settlement_date is not None else date(2026, 12, 4)
+    fallback_bond = _fallback_benchmark_bond(ref_settle, round(avg_y, 6))
+    warning = (
+        f"No matching TermSheet supplied for yield bids on issue {bids[0].issue_id!r}; "
+        f"falling back to synthetic 10Y semi-annual par benchmark "
+        f"(settle={ref_settle.isoformat()}, coupon={fallback_bond.coupon_rate:.4%})."
+    )
+    return fallback_bond, ref_settle, [warning]
+
+
 def normalize_bids(
     bids: Sequence[Bid],
     *,
@@ -51,18 +81,9 @@ def normalize_bids(
     if not bids:
         return []
 
-    ref_bond = bond
-    ref_settle = settlement_date
-    if ref_bond is not None and ref_settle is None:
-        ref_settle = ref_bond.issue_date
-
-    # When converting yield-only bids without an explicit TermSheet, use deterministic 10Y benchmark
-    has_yield_only = any(b.bid_price is None and b.bid_yield is not None for b in bids)
-    if ref_bond is None and has_yield_only:
-        yields = [float(b.bid_yield) for b in bids if b.bid_yield is not None]
-        avg_y = sum(yields) / len(yields) if yields else 0.07
-        ref_settle = date(2026, 12, 4)
-        ref_bond = _fallback_benchmark_bond(ref_settle, round(avg_y, 6))
+    ref_bond, ref_settle, _ = resolve_bidbook_reference(
+        bids, bond=bond, settlement_date=settlement_date
+    )
 
     normalized: list[NormalizedBid] = []
     for idx, bid in enumerate(bids):
@@ -70,8 +91,8 @@ def normalize_bids(
             px = float(bid.bid_price)
             if bid.bid_yield is not None:
                 yld: float | None = float(bid.bid_yield)
-            elif bond is not None and ref_settle is not None:
-                yld = solve_ytm(bond, ref_settle, clean_price=px).ytm
+            elif ref_bond is not None and ref_settle is not None:
+                yld = solve_ytm(ref_bond, ref_settle, clean_price=px).ytm
             else:
                 yld = None
         elif bid.bid_yield is not None:

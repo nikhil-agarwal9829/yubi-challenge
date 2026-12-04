@@ -167,3 +167,22 @@ Record every real case where AI-generated code was wrong, as it happens. Do not 
 - **Fix:** Updated every file writer across `sim/runner.py`, `sim/chaos.py`, `runner.py`, and added `write_lf_text` in `output.py` using `newline="\n"` and `lineterminator="\n"` + `encoding="utf-8"`, regenerated `data/sample/`, and added `"crlf_files": []` to `data/sample/messy/manifest.json`.
 - **Regression test added:** `tests/sim/test_simulator.py::test_generated_files_use_lf_newlines_only` (asserts zero `\r\n` bytes in simulated, chaos, runner output, and committed `data/sample/` text files)
 - **Commit:** Fixed in LF-only writers commit on `main`
+
+
+---
+
+## Entry 14 — Demand elasticity used index-count windows, global log-log tail distortion, and mismatched fallback TermSheet
+- **Date/time:** 2026-12-04 22:10 IST
+- **File / function:** `src/bondsmith/demand/elasticity.py` (`midpoint_arc_elasticity`, `point_elasticity`), `src/bondsmith/runner.py::run_folder`, `src/bondsmith/sim/runner.py`
+- **What the AI generated:**
+  1. `midpoint_arc_elasticity` chose its bracket as `nearest ± len(pts)//4` bid indices, making arc elasticity a function of bid count (`-204.1` on 80 bids) rather than price/yield width (`-62.6` on `±10 bp`).
+  2. `point_elasticity` ran a global/kernel weighted log-log regression (`ln Q` vs `ln P`) across all points including the extreme tail (`Q -> min` at max price), blowing up the slope to `-415.8`.
+  3. `data/sample/term_sheets/01_in_gsec_10y.yaml` used `bond_id="SAMPLE_IN_GSEC_10Y"` while `bidbook.csv` used `"GOI_2036_730"`, and `runner.py` silently fell back to the first `IN_GSEC` in `universe_1k.csv` (a ~2Y bond), producing `clearing_price=98.4476` instead of `~95.34`.
+- **How it was caught:** Caught by manual Phase 5 quantitative review against independent calculation on `data/sample/bidbook.csv` (`±5bp=-53.7`, `±10bp=-62.6`, `±25bp=-52.3`, `clearing ~95.34`).
+- **Root cause:** Index-based arc windowing, log-transform tail leverage in global OLS, and overly permissive preset-only TermSheet fallback without warning.
+- **Fix:**
+  1. Replaced index bracket with explicit yield/price window (`±10 bp` default around `clearing_yield` via `price_bond`, plus `±5/±10/±25 bp` table, `demand_per_bp`, and bid-yield SD/IQR dispersion on `DemandResult`).
+  2. Replaced log-log OLS with Gaussian local-linear smoother + antitonic PAVA projection + Fritsch-Carlson monotone PCHIP spline evaluated as `(dQ/dP)*(P/Q)` at `clearing_price` (exact on linear demand `Q = a - bP`).
+  3. Emitted `GOI_2036_730` (`2026-12-04 -> 2036-12-04`, `7.30%`, `IN_GSEC`) in `data/sample/term_sheets/01_in_gsec_10y.yaml`, removed silent cross-bond fallback in `runner.py`, and surfaced `DemandResult.warnings` into `pricing_warnings` and CLI output.
+- **Regression test added:** `tests/demand/test_demand.py::test_linear_demand_exact_arc_and_point_elasticity`, `test_sample_bidbook_elasticity_benchmarks_and_dispersion`, `test_bid_splitting_invariance_and_fallback_warning`
+- **Commit:** Fixed in Phase 5 review fix commit on `main`

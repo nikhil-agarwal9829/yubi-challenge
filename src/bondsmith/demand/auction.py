@@ -6,8 +6,20 @@ from collections.abc import Sequence
 from datetime import date
 from typing import Literal
 
-from bondsmith.demand.bidbook import NormalizedBid, build_demand_curve, normalize_bids
-from bondsmith.demand.elasticity import midpoint_arc_elasticity, point_elasticity
+import numpy as np
+
+from bondsmith.demand.bidbook import (
+    NormalizedBid,
+    build_demand_curve,
+    normalize_bids,
+    resolve_bidbook_reference,
+)
+from bondsmith.demand.elasticity import (
+    compute_price_window,
+    demand_sensitivity_per_bp,
+    midpoint_arc_elasticity,
+    point_elasticity,
+)
 from bondsmith.domain.enums import AuctionMode
 from bondsmith.domain.errors import ValidationError
 from bondsmith.domain.models import AllocationRow, Bid, DemandResult, TermSheet
@@ -82,6 +94,17 @@ def _clear_auction(
     return cutoff_price, cutoff_yield, allocations
 
 
+def _bid_yield_dispersion_bps(norm: Sequence[NormalizedBid]) -> tuple[float | None, float | None]:
+    """Compute cross-bidder yield SD (ddof=1) and IQR in basis points."""
+    yields = [b.yield_rate for b in norm if b.yield_rate is not None]
+    if len(yields) < 2:
+        return None, None
+    arr = np.asarray(yields, dtype=np.float64) * 1e4
+    sd_bps = float(np.std(arr, ddof=1))
+    iqr_bps = float(np.percentile(arr, 75) - np.percentile(arr, 25))
+    return sd_bps, iqr_bps
+
+
 def analyze_demand(
     bids: Sequence[Bid],
     issue_size: float,
@@ -89,10 +112,13 @@ def analyze_demand(
     bond: TermSheet | None = None,
     settlement_date: date | None = None,
     mode: Literal["uniform", "discriminatory"] = "uniform",
+    window_bps: float = 10.0,
 ) -> DemandResult:
     """Compute aggregate demand curve, elasticity, and auction clearing allocation."""
     if issue_size <= 0.0:
         raise ValidationError(f"issue_size must be > 0, got {issue_size}")
+    if window_bps <= 0.0:
+        raise ValidationError(f"window_bps must be > 0, got {window_bps}")
 
     auction_mode = AuctionMode(mode)
     if not bids:
@@ -105,7 +131,10 @@ def analyze_demand(
         )
 
     issue_id = bids[0].issue_id
-    norm = normalize_bids(bids, bond=bond, settlement_date=settlement_date)
+    ref_bond, ref_settle, ref_warnings = resolve_bidbook_reference(
+        bids, bond=bond, settlement_date=settlement_date
+    )
+    norm = normalize_bids(bids, bond=ref_bond, settlement_date=ref_settle)
     demand_curve = build_demand_curve(norm)
 
     total_qty = sum(b.quantity for b in norm)
@@ -122,12 +151,56 @@ def analyze_demand(
         clearing_price, clearing_yield, allocations = _clear_auction(
             sorted_desc, issue_size, auction_mode
         )
-        if clearing_yield is None and bond is not None:
-            settle = settlement_date if settlement_date is not None else bond.issue_date
-            clearing_yield = solve_ytm(bond, settle, clean_price=clearing_price).ytm
+        if clearing_yield is None and ref_bond is not None:
+            settle = ref_settle if ref_settle is not None else ref_bond.issue_date
+            clearing_yield = solve_ytm(ref_bond, settle, clean_price=clearing_price).ytm
 
-    arc_el = midpoint_arc_elasticity(demand_curve, p_ref=clearing_price)
+    # Reference yield for ±window_bps when auction is undersubscribed or price-only with ref_bond
+    yields_present = [b.yield_rate for b in norm if b.yield_rate is not None]
+    y_ref = clearing_yield
+    if y_ref is None and yields_present:
+        y_ref = float(np.median(np.asarray(yields_present, dtype=np.float64)))
+
+    arc_el = midpoint_arc_elasticity(
+        demand_curve,
+        p_ref=clearing_price,
+        y_ref=y_ref,
+        bond=ref_bond,
+        settlement_date=ref_settle,
+        window_bps=window_bps,
+    )
     pt_el = point_elasticity(demand_curve, target_price=clearing_price)
+    price_win = compute_price_window(
+        demand_curve,
+        p_ref=clearing_price,
+        y_ref=y_ref,
+        bond=ref_bond,
+        settlement_date=ref_settle,
+        window_bps=window_bps,
+    )
+    arc_by_window: dict[str, float | None] = {}
+    for w_bp in (5.0, 10.0, 25.0):
+        key = f"{int(w_bp)}bp"
+        arc_by_window[key] = midpoint_arc_elasticity(
+            demand_curve,
+            p_ref=clearing_price,
+            y_ref=y_ref,
+            bond=ref_bond,
+            settlement_date=ref_settle,
+            window_bps=w_bp,
+        )
+
+    dpb: float | None = None
+    if ref_bond is not None and ref_settle is not None and y_ref is not None:
+        dpb = demand_sensitivity_per_bp(
+            demand_curve,
+            y_ref=y_ref,
+            bond=ref_bond,
+            settlement_date=ref_settle,
+            window_bps=window_bps,
+        )
+
+    sd_bps, iqr_bps = _bid_yield_dispersion_bps(norm)
 
     return DemandResult(
         issue_id=issue_id,
@@ -139,6 +212,13 @@ def analyze_demand(
         clearing_yield=clearing_yield,
         arc_elasticity=arc_el,
         point_elasticity=pt_el,
+        arc_window_bps=window_bps,
+        arc_price_window=price_win,
+        arc_elasticity_by_window=arc_by_window,
+        demand_per_bp=dpb,
+        bid_yield_sd_bps=sd_bps,
+        bid_yield_iqr_bps=iqr_bps,
+        warnings=ref_warnings,
         demand_curve=demand_curve,
         allocations=allocations,
     )

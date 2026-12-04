@@ -481,6 +481,13 @@ class DemandResult(BaseModel):
     clearing_yield: FiniteFloat | None = None
     arc_elasticity: FiniteFloat | None = None
     point_elasticity: FiniteFloat | None = None
+    arc_window_bps: PositiveFloat | None = None
+    arc_price_window: tuple[float, float] | None = None
+    arc_elasticity_by_window: dict[str, float | None] = Field(default_factory=dict)
+    demand_per_bp: NonNegativeFloat | None = None
+    bid_yield_sd_bps: NonNegativeFloat | None = None
+    bid_yield_iqr_bps: NonNegativeFloat | None = None
+    warnings: list[str] = Field(default_factory=list)
     demand_curve: list[DemandPoint] = Field(default_factory=list)
     allocations: list[AllocationRow] = Field(default_factory=list)
 

@@ -73,6 +73,9 @@ They **diverge on irregular periods** as follows:
 - **Two Senses of "Price Elasticity" in Bondsmith:**
   - **Yield-price elasticity (fixed-income risk, `pricing/risk.py`):** $E_y = \frac{\partial P / P}{\partial y / y} = -D_{\text{mod}} \cdot y$ measuring bond percentage price sensitivity to yield shifts.
   - **Price elasticity of demand (primary auction demand book, `demand/elasticity.py`):** $\varepsilon_d = \frac{\%\Delta Q}{\%\Delta P} \le 0$ computed over an **explicit economic yield window** ($\pm 10\text{ bp}$ default around $y_{\text{clear}}$, mapped to $[P(y+w), P(y-w)]$ via `price_bond`, plus $\pm 5/\pm 10/\pm 25\text{ bp}$ sensitivity table and desk metric $\text{demand\_per\_bp} = (Q(P_{\text{lo}}) - Q(P_{\text{hi}})) / (2 w_{\text{bp}})$, making elasticity invariant to bid-splitting). **Point elasticity** smooths dense books (`n >= 8`) via Gaussian local-linear regression (zero affine bias) + antitonic PAVA projection + Fritsch-Carlson monotone PCHIP spline evaluated at `clearing_price`. Missing term sheets for yield bids trigger an explicit synthetic 10Y benchmark warning in `DemandResult.warnings` and `pricing_warnings`.
+- **Execution Backends & Output Hash Invariance (`src/bondsmith/pricing/backends.py`):**
+  - `BACKEND_REGISTRY` exposes `scalar` (pure-Python reference), `numpy` (Struct-of-Arrays vectorised), and `numba` (`@njit(cache=True)` LLVM kernels with strict `fastmath=False`), plus LRU `SCHEDULE_CACHE` keyed by immutable TermSheet + settlement attributes.
+  - `run_folder` computes `output_sha256` from the canonical numerical valuation rows excluding the `"backend"` execution label, guaranteeing bit-identical `output_sha256` regardless of whether `scalar`, `numpy`, or `numba` executes the batch.
 
 ---
 

@@ -248,7 +248,7 @@ def test_decimal_oracle_agreement_and_cli_commands(tmp_path: Path) -> None:
 
     # Sample run prices the simulated universe, hand-readable term sheets, and valid chaos rows
     sample_out = tmp_path / "sample_out"
-    r4 = runner.invoke(app, ["run", "--skip-tests", "--out", str(sample_out)])
+    r4 = runner.invoke(app, ["run", "--skip-tests", "--skip-bench", "--out", str(sample_out)])
     assert r4.exit_code == 0
     sample_res = json.loads((sample_out / "results.json").read_text(encoding="utf-8"))
     assert len(sample_res["results"]) >= 1006

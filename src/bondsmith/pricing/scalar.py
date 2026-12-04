@@ -205,8 +205,11 @@ def price_bond(
     dirty_price: float | None = None,
     curve: Curve | None = None,
     spread_bps: float = 0.0,
+    backend: str | None = None,
 ) -> PricingResult:
-    """Full scalar pricing and risk computation from yield, clean_price, dirty_price, or curve."""
+    """Full pricing and risk computation from yield, clean_price, dirty_price, or curve."""
+    import os
+
     from bondsmith.pricing.risk import compute_risk_from_times
     from bondsmith.pricing.ytm import solve_ytm_from_times
 
@@ -214,6 +217,18 @@ def price_bond(
         from bondsmith.curves.zspread import price_off_curve
 
         return price_off_curve(bond, settlement_date, curve, spread_bps=spread_bps)
+
+    chosen_backend = backend or os.getenv("BONDSMITH_BACKEND", "").strip() or None
+    if chosen_backend is not None and chosen_backend.lower() != "scalar":
+        from bondsmith.pricing.backends import resolve_backend
+
+        return resolve_backend(chosen_backend, batch=False).price_single(
+            bond,
+            settlement_date,
+            ytm=ytm,
+            clean_price=clean_price,
+            dirty_price=dirty_price,
+        )
 
     if bond.coupon_type == CouponType.TBILL_DISCOUNT:
         mkt_p = clean_price if clean_price is not None else dirty_price

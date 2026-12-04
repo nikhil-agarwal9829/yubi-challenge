@@ -13,11 +13,11 @@ from bondsmith.conventions import CALENDAR_REGISTRY
 from bondsmith.curves import bootstrap_curve
 from bondsmith.demand import analyze_demand
 from bondsmith.domain.errors import BondsmithError, ValuationDateError
-from bondsmith.domain.models import Bid, CurvePoint, PricingResult, Quote, TermSheet
+from bondsmith.domain.models import Bid, CurvePoint, Quote, TermSheet
 from bondsmith.domain.settlement import resolve_settlement_date
 from bondsmith.ingest.pipeline import ingest_file
 from bondsmith.output import canonical_json_bytes, sha256_hex
-from bondsmith.pricing import price_bond
+from bondsmith.pricing import resolve_backend
 from bondsmith.scenarios import parse_shock_spec, run_scenario
 from bondsmith.sim.nss_base import sample_base_curve
 from bondsmith.version import APP_NAME, __version__
@@ -49,6 +49,7 @@ def run_folder(
     preset: str | None = None,
     valuation_date: date | None = None,
     default_yield: float | None = None,
+    backend: str | None = None,
 ) -> dict[str, Any]:
     """Ingest every supported file in input_dir, price all accepted bonds, write outputs."""
     if not input_dir.is_dir():
@@ -103,7 +104,10 @@ def run_folder(
 
     results: list[dict[str, Any]] = []
     pricing_warnings: list[str] = []
+    backend_impl = resolve_backend(backend, batch=True)
 
+    # First pass: resolve per-bond settlement date and quote input individually
+    resolved_items: list[tuple[int, str, TermSheet, date, str, float]] = []
     for rel, ts in all_bonds:
         qt = quotes_by_id.get(ts.bond_id)
         try:
@@ -118,44 +122,93 @@ def run_folder(
                     config_valuation_date=cfg_val_date,
                 )
 
-            priced: PricingResult
             if qt is not None and qt.yield_rate is not None:
-                priced = price_bond(ts, settle, ytm=qt.yield_rate)
+                q_mode, q_val = "yield", float(qt.yield_rate)
             elif qt is not None and qt.clean_price is not None:
-                priced = price_bond(ts, settle, clean_price=qt.clean_price)
+                q_mode, q_val = "clean_price", float(qt.clean_price)
             elif qt is not None and qt.dirty_price is not None:
-                priced = price_bond(ts, settle, dirty_price=qt.dirty_price)
+                q_mode, q_val = "dirty_price", float(qt.dirty_price)
             elif fallback_yield is not None:
-                priced = price_bond(ts, settle, ytm=fallback_yield)
+                q_mode, q_val = "yield", float(fallback_yield)
             else:
                 raise ValuationDateError(
                     f"Bond {ts.bond_id} has no quote and no fallback yield configured"
                 )
-
-            results.append(
-                {
-                    "file": rel,
-                    "bond_id": priced.bond_id,
-                    "settlement_date": priced.settlement_date.isoformat(),
-                    "clean_price": round(priced.clean_price, 8),
-                    "dirty_price": round(priced.dirty_price, 8),
-                    "accrued_interest": round(priced.accrued_interest, 8),
-                    "ytm": round(priced.ytm, 10),
-                    "macaulay_duration": round(priced.macaulay_duration, 8),
-                    "modified_duration": round(priced.modified_duration, 8),
-                    "convexity": round(priced.convexity, 8),
-                    "dv01": round(priced.dv01, 8),
-                    "yield_elasticity": round(priced.yield_elasticity, 8),
-                    "quote_source": priced.quote_source,
-                    "backend": priced.backend_used,
-                    "status": "priced",
-                }
-            )
+            resolved_items.append((len(resolved_items), rel, ts, settle, q_mode, q_val))
         except BondsmithError as exc:
             pricing_warnings.append(f"{rel} ({ts.bond_id}): {exc}")
 
+    # Second pass: batch price grouped by quote source while preserving deterministic ordering
+    row_by_pos: dict[int, dict[str, Any]] = {}
+    for mode_key in ("yield", "clean_price", "dirty_price"):
+        grp = [it for it in resolved_items if it[4] == mode_key]
+        if not grp:
+            continue
+        try:
+            b_list = [it[2] for it in grp]
+            s_list = [it[3] for it in grp]
+            q_arr = [it[5] for it in grp]
+            bres = backend_impl.price_batch(
+                b_list,
+                s_list,
+                ytms=q_arr if mode_key == "yield" else None,
+                clean_prices=q_arr if mode_key == "clean_price" else None,
+                dirty_prices=q_arr if mode_key == "dirty_price" else None,
+            )
+            for k_idx, (pos, rel, ts, settle, _, _) in enumerate(grp):
+                row_by_pos[pos] = {
+                    "file": rel,
+                    "bond_id": ts.bond_id,
+                    "settlement_date": settle.isoformat(),
+                    "clean_price": round(float(bres.clean_prices[k_idx]), 8),
+                    "dirty_price": round(float(bres.dirty_prices[k_idx]), 8),
+                    "accrued_interest": round(float(bres.accrued_interests[k_idx]), 8),
+                    "ytm": round(float(bres.ytms[k_idx]), 10),
+                    "macaulay_duration": round(float(bres.macaulay_durations[k_idx]), 8),
+                    "modified_duration": round(float(bres.modified_durations[k_idx]), 8),
+                    "convexity": round(float(bres.convexities[k_idx]), 8),
+                    "dv01": round(float(bres.dv01s[k_idx]), 8),
+                    "yield_elasticity": round(float(bres.yield_elasticities[k_idx]), 8),
+                    "quote_source": mode_key,
+                    "backend": backend_impl.name,
+                    "status": "priced",
+                }
+        except BondsmithError:
+            # Isolate bad rows individually so a single invalid bond never breaks the batch
+            for pos, rel, ts, settle, _, q_val in grp:
+                try:
+                    priced = backend_impl.price_single(
+                        ts,
+                        settle,
+                        ytm=q_val if mode_key == "yield" else None,
+                        clean_price=q_val if mode_key == "clean_price" else None,
+                        dirty_price=q_val if mode_key == "dirty_price" else None,
+                    )
+                    row_by_pos[pos] = {
+                        "file": rel,
+                        "bond_id": priced.bond_id,
+                        "settlement_date": priced.settlement_date.isoformat(),
+                        "clean_price": round(priced.clean_price, 8),
+                        "dirty_price": round(priced.dirty_price, 8),
+                        "accrued_interest": round(priced.accrued_interest, 8),
+                        "ytm": round(priced.ytm, 10),
+                        "macaulay_duration": round(priced.macaulay_duration, 8),
+                        "modified_duration": round(priced.modified_duration, 8),
+                        "convexity": round(priced.convexity, 8),
+                        "dv01": round(priced.dv01, 8),
+                        "yield_elasticity": round(priced.yield_elasticity, 8),
+                        "quote_source": priced.quote_source,
+                        "backend": priced.backend_used,
+                        "status": "priced",
+                    }
+                except BondsmithError as exc:
+                    pricing_warnings.append(f"{rel} ({ts.bond_id}): {exc}")
+
+    results = [row_by_pos[pos] for pos in sorted(row_by_pos)]
     results_bytes = canonical_json_bytes({"results": results})
-    output_hash = sha256_hex(results_bytes)
+    # Compute backend-invariant valuation hash excluding execution label metadata
+    hash_rows = [{k: v for k, v in row.items() if k != "backend"} for row in results]
+    output_hash = sha256_hex(canonical_json_bytes({"results": hash_rows}))
 
     demand_sha256: str | None = None
     if all_bids:

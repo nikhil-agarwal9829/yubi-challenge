@@ -11,7 +11,20 @@ from pathlib import Path
 def test_two_separate_processes_produce_bit_identical_outputs(tmp_path: Path) -> None:
     """Two separate subprocesses with different PYTHONHASHSEEDs produce identical output bytes."""
     repo_root = Path(__file__).resolve().parents[2]
-    sample_dir = repo_root / "data" / "sample"
+    is_full = os.getenv("BONDSMITH_TEST_PROFILE", "quick") == "full"
+    if is_full:
+        sample_dir = repo_root / "data" / "sample"
+    else:
+        # In quick CI profile, price non-chaos core sample subset so container pytest <= 30s
+        sample_dir = tmp_path / "quick_sample"
+        sample_dir.mkdir(parents=True, exist_ok=True)
+        for fname in ("config.yaml", "quotes.csv", "curve_par.csv", "bidbook.csv"):
+            (sample_dir / fname).write_bytes((repo_root / "data" / "sample" / fname).read_bytes())
+        ts_dst = sample_dir / "term_sheets"
+        ts_dst.mkdir()
+        for fpath in sorted((repo_root / "data" / "sample" / "term_sheets").iterdir()):
+            if fpath.is_file():
+                (ts_dst / fpath.name).write_bytes(fpath.read_bytes())
     out_a = tmp_path / "proc_a"
     out_b = tmp_path / "proc_b"
 

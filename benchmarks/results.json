@@ -1,0 +1,497 @@
+{
+  "mode": "full",
+  "repeats": 5,
+  "environment": {
+    "cpu_model": "Intel64 Family 6 Model 183 Stepping 1, GenuineIntel",
+    "cpu_cores": 16,
+    "platform": "Windows-10-10.0.26300-SP0",
+    "machine": "AMD64",
+    "python_version": "3.11.6",
+    "numpy_version": "2.4.6",
+    "numba_version": "0.68.1",
+    "numba_available": true,
+    "in_docker": false,
+    "default_batch_backend": "numba"
+  },
+  "numba_cold_compile_sec": 6.102078,
+  "throughput": {
+    "1000": {
+      "price": {
+        "scalar": {
+          "bonds_per_sec_median": 74822.85685609415,
+          "bonds_per_sec_min": 60705.76524392294,
+          "bonds_per_sec_max": 138415.9675620113,
+          "median_sec": 0.01336490000539925,
+          "min_sec": 0.007224600005429238,
+          "max_sec": 0.016472899995278567,
+          "speedup_vs_scalar": 1.0
+        },
+        "numpy": {
+          "bonds_per_sec_median": 432413.73318719247,
+          "bonds_per_sec_min": 78711.64776227267,
+          "bonds_per_sec_max": 504693.6480060498,
+          "median_sec": 0.0023126000014599413,
+          "min_sec": 0.001981400011572987,
+          "max_sec": 0.012704599997960031,
+          "speedup_vs_scalar": 5.779166305008219
+        },
+        "numba": {
+          "bonds_per_sec_median": 1350256.5612318898,
+          "bonds_per_sec_min": 1016776.8230527787,
+          "bonds_per_sec_max": 1806358.3967469318,
+          "median_sec": 0.0007405999931506813,
+          "min_sec": 0.0005535999953281134,
+          "max_sec": 0.0009834999946178868,
+          "speedup_vs_scalar": 18.046043922498455
+        }
+      },
+      "ytm": {
+        "scalar": {
+          "bonds_per_sec_median": 12150.003948790192,
+          "bonds_per_sec_min": 11374.390333249683,
+          "bonds_per_sec_max": 12247.712434805235,
+          "median_sec": 0.08230449999973644,
+          "min_sec": 0.08164789999136701,
+          "max_sec": 0.08791679999558255,
+          "speedup_vs_scalar": 1.0
+        },
+        "numpy": {
+          "bonds_per_sec_median": 33540.83931283067,
+          "bonds_per_sec_min": 22522.522515719582,
+          "bonds_per_sec_max": 40192.118323951974,
+          "median_sec": 0.02981440001167357,
+          "min_sec": 0.024880500001017936,
+          "max_sec": 0.044400000013411045,
+          "speedup_vs_scalar": 2.7605620092140315
+        },
+        "numba": {
+          "bonds_per_sec_median": 101800.85715196731,
+          "bonds_per_sec_min": 66980.58231778775,
+          "bonds_per_sec_max": 137290.97439524808,
+          "median_sec": 0.00982310000108555,
+          "min_sec": 0.0072838000050978735,
+          "max_sec": 0.014929700002539903,
+          "speedup_vs_scalar": 8.378668647437262
+        }
+      },
+      "risk": {
+        "scalar": {
+          "bonds_per_sec_median": 47385.50478383241,
+          "bonds_per_sec_min": 41456.27606389405,
+          "bonds_per_sec_max": 60129.03689473523,
+          "median_sec": 0.021103499995660968,
+          "min_sec": 0.01663090000511147,
+          "max_sec": 0.02412180000101216,
+          "speedup_vs_scalar": 1.0
+        },
+        "numpy": {
+          "bonds_per_sec_median": 255121.56539002806,
+          "bonds_per_sec_min": 245639.8917360385,
+          "bonds_per_sec_max": 260321.75762709728,
+          "median_sec": 0.003919700000551529,
+          "min_sec": 0.0038414000009652227,
+          "max_sec": 0.004071000003023073,
+          "speedup_vs_scalar": 5.383957954101477
+        },
+        "numba": {
+          "bonds_per_sec_median": 1630257.5818526847,
+          "bonds_per_sec_min": 1556178.017975714,
+          "bonds_per_sec_max": 1652346.3047994294,
+          "median_sec": 0.0006133999995654449,
+          "min_sec": 0.0006052000098861754,
+          "max_sec": 0.0006426000036299229,
+          "speedup_vs_scalar": 34.40414087155439
+        }
+      }
+    },
+    "10000": {
+      "price": {
+        "scalar": {
+          "bonds_per_sec_median": 148016.57786577946,
+          "bonds_per_sec_min": 134224.58456928644,
+          "bonds_per_sec_max": 161075.20924824013,
+          "median_sec": 0.06755999999586493,
+          "min_sec": 0.062082799995550886,
+          "max_sec": 0.0745020000031218,
+          "speedup_vs_scalar": 1.0
+        },
+        "numpy": {
+          "bonds_per_sec_median": 373247.13807957026,
+          "bonds_per_sec_min": 346090.218921176,
+          "bonds_per_sec_max": 418693.84280755254,
+          "median_sec": 0.026791900003445335,
+          "min_sec": 0.023883799993200228,
+          "max_sec": 0.02889419998973608,
+          "speedup_vs_scalar": 2.521657664711236
+        },
+        "numba": {
+          "bonds_per_sec_median": 1762549.3523283293,
+          "bonds_per_sec_min": 1562646.4996171044,
+          "bonds_per_sec_max": 1957636.7412767725,
+          "median_sec": 0.005673599996953271,
+          "min_sec": 0.0051081999990856275,
+          "max_sec": 0.0063993999938247725,
+          "speedup_vs_scalar": 11.907783423601366
+        }
+      },
+      "ytm": {
+        "scalar": {
+          "bonds_per_sec_median": 15358.925808846954,
+          "bonds_per_sec_min": 11473.996653424942,
+          "bonds_per_sec_max": 18507.09210275662,
+          "median_sec": 0.6510872000071686,
+          "min_sec": 0.540333400000236,
+          "max_sec": 0.8715359000052558,
+          "speedup_vs_scalar": 1.0
+        },
+        "numpy": {
+          "bonds_per_sec_median": 28850.062475281808,
+          "bonds_per_sec_min": 25408.634361713048,
+          "bonds_per_sec_max": 31225.78050491301,
+          "median_sec": 0.34661969999433495,
+          "min_sec": 0.3202481999906013,
+          "max_sec": 0.39356700000644196,
+          "speedup_vs_scalar": 1.8783906397063115
+        },
+        "numba": {
+          "bonds_per_sec_median": 93090.7141066923,
+          "bonds_per_sec_min": 67063.95352325517,
+          "bonds_per_sec_max": 108876.718887256,
+          "median_sec": 0.10742210000171326,
+          "min_sec": 0.09184700000332668,
+          "max_sec": 0.14911140000913292,
+          "speedup_vs_scalar": 6.061017239439412
+        }
+      },
+      "risk": {
+        "scalar": {
+          "bonds_per_sec_median": 62880.6242819517,
+          "bonds_per_sec_min": 34938.15945843107,
+          "bonds_per_sec_max": 68533.19096766929,
+          "median_sec": 0.15903149999212474,
+          "min_sec": 0.14591469999868423,
+          "max_sec": 0.28621999999450054,
+          "speedup_vs_scalar": 1.0
+        },
+        "numpy": {
+          "bonds_per_sec_median": 207803.00276772695,
+          "bonds_per_sec_min": 164453.39800355147,
+          "bonds_per_sec_max": 212793.5753221347,
+          "median_sec": 0.048122499996679835,
+          "min_sec": 0.04699390000314452,
+          "max_sec": 0.060807500005466864,
+          "speedup_vs_scalar": 3.3047223233019265
+        },
+        "numba": {
+          "bonds_per_sec_median": 1372777.813945315,
+          "bonds_per_sec_min": 776699.0291051449,
+          "bonds_per_sec_max": 1394661.2370473098,
+          "median_sec": 0.007284500010428019,
+          "min_sec": 0.007170199998654425,
+          "max_sec": 0.012875000000349246,
+          "speedup_vs_scalar": 21.831491490763337
+        }
+      }
+    },
+    "100000": {
+      "price": {
+        "scalar": {
+          "bonds_per_sec_median": 117538.72959844314,
+          "bonds_per_sec_min": 84875.4062981622,
+          "bonds_per_sec_max": 133029.936391625,
+          "median_sec": 0.8507834000047296,
+          "min_sec": 0.7517105000006268,
+          "max_sec": 1.1781976000056602,
+          "speedup_vs_scalar": 1.0
+        },
+        "numpy": {
+          "bonds_per_sec_median": 345292.18278552254,
+          "bonds_per_sec_min": 227335.86464077447,
+          "bonds_per_sec_max": 402349.07485634985,
+          "median_sec": 0.28960980000556447,
+          "min_sec": 0.2485403999889968,
+          "max_sec": 0.4398778000031598,
+          "speedup_vs_scalar": 2.9376885726532143
+        },
+        "numba": {
+          "bonds_per_sec_median": 1314283.2357620958,
+          "bonds_per_sec_min": 1173265.5029553613,
+          "bonds_per_sec_max": 1391015.9840529945,
+          "median_sec": 0.07608710000931751,
+          "min_sec": 0.07188990000577178,
+          "max_sec": 0.08523219999915455,
+          "speedup_vs_scalar": 11.181703598908936
+        }
+      },
+      "ytm": {
+        "scalar": {
+          "bonds_per_sec_median": 14275.224239129719,
+          "bonds_per_sec_min": 13776.301301157624,
+          "bonds_per_sec_max": 16283.229185802393,
+          "median_sec": 7.005143900008989,
+          "min_sec": 6.1412879999988945,
+          "max_sec": 7.258842399998684,
+          "speedup_vs_scalar": 1.0
+        },
+        "numpy": {
+          "bonds_per_sec_median": 31189.95640995692,
+          "bonds_per_sec_min": 28696.07777421052,
+          "bonds_per_sec_max": 33958.52563756757,
+          "median_sec": 3.2061602999892784,
+          "min_sec": 2.944768600005773,
+          "max_sec": 3.48479679999582,
+          "speedup_vs_scalar": 2.18490132886756
+        },
+        "numba": {
+          "bonds_per_sec_median": 126308.47687846793,
+          "bonds_per_sec_min": 90048.57039808233,
+          "bonds_per_sec_max": 156825.77111463895,
+          "median_sec": 0.791712499994901,
+          "min_sec": 0.6376503000064986,
+          "max_sec": 1.1105117999977665,
+          "speedup_vs_scalar": 8.84809056324626
+        }
+      },
+      "risk": {
+        "scalar": {
+          "bonds_per_sec_median": 48534.762222582474,
+          "bonds_per_sec_min": 46668.36197261111,
+          "bonds_per_sec_max": 53885.6628139205,
+          "median_sec": 2.060378900001524,
+          "min_sec": 1.8557812000071863,
+          "max_sec": 2.1427793000038946,
+          "speedup_vs_scalar": 1.0
+        },
+        "numpy": {
+          "bonds_per_sec_median": 141033.39967267285,
+          "bonds_per_sec_min": 125442.73445144284,
+          "bonds_per_sec_max": 240201.86564422096,
+          "median_sec": 0.7090518999902997,
+          "min_sec": 0.41631650000636,
+          "max_sec": 0.7971764999965671,
+          "speedup_vs_scalar": 2.90582240881057
+        },
+        "numba": {
+          "bonds_per_sec_median": 838584.9716729685,
+          "bonds_per_sec_min": 652796.0560458283,
+          "bonds_per_sec_max": 911838.0283110791,
+          "median_sec": 0.11924850000650622,
+          "min_sec": 0.10966860000917222,
+          "max_sec": 0.15318720000504982,
+          "speedup_vs_scalar": 17.278027814933598
+        }
+      }
+    },
+    "1000000": {
+      "price": {
+        "numpy": {
+          "bonds_per_sec_median": 332733.9131887556,
+          "bonds_per_sec_min": 261859.25887047124,
+          "bonds_per_sec_max": 570593.4508527832,
+          "median_sec": 3.005404499999713,
+          "min_sec": 1.7525613000034355,
+          "max_sec": 3.8188453000038862,
+          "speedup_vs_scalar": null
+        },
+        "numba": {
+          "bonds_per_sec_median": 1171571.4897551502,
+          "bonds_per_sec_min": 1007006.2459504749,
+          "bonds_per_sec_max": 1349364.1391469657,
+          "median_sec": 0.8535544000042137,
+          "min_sec": 0.74108979999437,
+          "max_sec": 0.9930425000056857,
+          "speedup_vs_scalar": null
+        }
+      },
+      "ytm": {
+        "numpy": {
+          "bonds_per_sec_median": 33000.930471138556,
+          "bonds_per_sec_min": 31645.893890520787,
+          "bonds_per_sec_max": 33496.31512563858,
+          "median_sec": 30.302175899996655,
+          "min_sec": 29.854030100003,
+          "max_sec": 31.59967619999952,
+          "speedup_vs_scalar": null
+        },
+        "numba": {
+          "bonds_per_sec_median": 121721.27318318553,
+          "bonds_per_sec_min": 118504.92995336886,
+          "bonds_per_sec_max": 176693.2300203575,
+          "median_sec": 8.215490799993859,
+          "min_sec": 5.6595263999915915,
+          "max_sec": 8.438467499989201,
+          "speedup_vs_scalar": null
+        }
+      },
+      "risk": {
+        "numpy": {
+          "bonds_per_sec_median": 168940.4274322528,
+          "bonds_per_sec_min": 130671.69721333217,
+          "bonds_per_sec_max": 199229.96820358917,
+          "median_sec": 5.919246300007217,
+          "min_sec": 5.0193252000026405,
+          "max_sec": 7.652766600003815,
+          "speedup_vs_scalar": null
+        },
+        "numba": {
+          "bonds_per_sec_median": 1560029.3035783838,
+          "bonds_per_sec_min": 1419525.4015560478,
+          "bonds_per_sec_max": 1583601.9914308842,
+          "median_sec": 0.6410136000049533,
+          "min_sec": 0.6314717999921413,
+          "max_sec": 0.7044607999996515,
+          "speedup_vs_scalar": null
+        }
+      }
+    }
+  },
+  "single_bond_latency_us": {
+    "scalar": {
+      "p50_us": 18.4,
+      "p95_us": 20.5,
+      "p99_us": 52.06099999999994,
+      "reps": 1500.0
+    },
+    "numpy": {
+      "p50_us": 134.8,
+      "p95_us": 243.92499999999978,
+      "p99_us": 388.18899999999996,
+      "reps": 1500.0
+    },
+    "numba": {
+      "p50_us": 72.9,
+      "p95_us": 140.505,
+      "p99_us": 227.71699999999998,
+      "reps": 1500.0
+    }
+  },
+  "ytm_solver_telemetry": {
+    "numpy": {
+      "iterations_mean": 4.824,
+      "iterations_max": 7,
+      "brent_fallback_count": 0,
+      "brent_fallback_rate": 0.0
+    },
+    "numba": {
+      "iterations_mean": 4.823,
+      "iterations_max": 7,
+      "brent_fallback_count": 0,
+      "brent_fallback_rate": 0.0
+    }
+  },
+  "peak_memory_mb": {
+    "batch_10000": 27.430225372314453,
+    "batch_100000": 274.27927017211914
+  },
+  "ingestion": {
+    "rows": 2000,
+    "csv": {
+      "rows_per_sec_median": 9913.278638254224,
+      "rows_per_sec_min": 7775.599313905786,
+      "rows_per_sec_max": 10410.74013604789,
+      "median_sec": 0.20174960000440478,
+      "min_sec": 0.19210929999826476,
+      "max_sec": 0.25721490000432823
+    },
+    "xlsx": {
+      "rows_per_sec_median": 1799.562076570335,
+      "rows_per_sec_min": 1380.0449094222067,
+      "rows_per_sec_max": 2184.4585169721367,
+      "median_sec": 1.11138149999897,
+      "min_sec": 0.9155586999986554,
+      "max_sec": 1.4492281999991974
+    }
+  },
+  "bootstrap": {
+    "monotone_convex": {
+      "median_sec": 0.2983391000016127,
+      "min_sec": 0.1547502000030363,
+      "max_sec": 0.40207110000483226
+    },
+    "log_linear_df": {
+      "median_sec": 0.007300299999769777,
+      "min_sec": 0.006768999999621883,
+      "max_sec": 0.009070700005395338
+    }
+  },
+  "scale_10x_analysis": {
+    "target_max_n": 1000000,
+    "scales": {
+      "100000": {
+        "schedule_prep_cached_sec": 5.221827699991991,
+        "kernel_risk_sec": 0.07392850000178441,
+        "end_to_end_cached_sec": 5.295756199993775,
+        "end_to_end_bonds_per_sec": 18883.04450271286,
+        "kernel_bonds_per_sec": 1352658.311714512,
+        "schedule_share_pct": 98.6040048444475,
+        "peak_memory_mb": 329.442081451416
+      },
+      "1000000": {
+        "schedule_prep_cached_sec": 15.647681599992211,
+        "kernel_risk_sec": 0.7857255999988411,
+        "end_to_end_cached_sec": 16.433407199991052,
+        "end_to_end_bonds_per_sec": 60851.653453858584,
+        "kernel_bonds_per_sec": 1272708.9457203315,
+        "schedule_share_pct": 95.21872980790455,
+        "peak_memory_mb": 2796.173095703125
+      }
+    },
+    "cprofile_top": [
+      {
+        "function": "backends.py:66(prepare_cashflow_batch)",
+        "calls": 1,
+        "tottime_sec": 0.9612005,
+        "cumtime_sec": 2.4559814
+      },
+      {
+        "function": "schedule_cache.py:138(get_cached_cashflow_times)",
+        "calls": 100000,
+        "tottime_sec": 0.649333,
+        "cumtime_sec": 1.4219511
+      },
+      {
+        "function": "schedule_cache.py:110(get_or_compute)",
+        "calls": 100000,
+        "tottime_sec": 0.39095680000000005,
+        "cumtime_sec": 0.7726181000000001
+      },
+      {
+        "function": "schedule_cache.py:18(_fast_schedule_key)",
+        "calls": 100000,
+        "tottime_sec": 0.18743490000000002,
+        "cumtime_sec": 0.1965914
+      },
+      {
+        "function": "~:0(<method 'get' of 'dict' objects>)",
+        "calls": 100000,
+        "tottime_sec": 0.09131710000000001,
+        "cumtime_sec": 0.09131710000000001
+      },
+      {
+        "function": "~:0(<method 'move_to_end' of 'collections.OrderedDict' objects>)",
+        "calls": 100000,
+        "tottime_sec": 0.0662781,
+        "cumtime_sec": 0.0662781
+      },
+      {
+        "function": "numba_kernels.py:309(numba_risk_batch)",
+        "calls": 1,
+        "tottime_sec": 0.0627403,
+        "cumtime_sec": 0.0627403
+      },
+      {
+        "function": "~:0(<built-in method builtins.len>)",
+        "calls": 200003,
+        "tottime_sec": 0.0460018,
+        "cumtime_sec": 0.0460018
+      }
+    ],
+    "bottleneck": "Python per-bond schedule key serialization + SoA copy/padding dominates (>90% of end-to-end cached runtime at 100k-1M), whereas compiled Numba valuation/YTM/risk kernels run in milliseconds.",
+    "remediation_plan": [
+      "Cache immutable CashFlowBatch arrays per portfolio hash (eliminates date recalculation on repeated shocks).",
+      "Parallelize cold schedule generation with multiprocessing.Pool over bond chunks.",
+      "Store cash flows in contiguous Apache Arrow / NumPy CSR buffers instead of Python tuple lists.",
+      "Move residual schedule date generation + CSR packing into a Rust/PyO3 extension for >10M bonds/s cold-to-warm."
+    ]
+  }
+}

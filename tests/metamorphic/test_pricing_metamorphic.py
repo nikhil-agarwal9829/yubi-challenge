@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import random
 from datetime import date, timedelta
 
@@ -153,13 +154,14 @@ def test_batch_permutation_invariance() -> None:
 
 
 def test_float64_vs_decimal_oracle_500_random_bonds() -> None:
-    """Float64 fast path agrees with 50-digit Decimal oracle within 1e-9 on 500 random bonds."""
+    """Float64 fast path agrees with 50-digit Decimal oracle within 1e-9 (100 quick / 500 full)."""
     rng = random.Random(500500)
+    n_bonds = 500 if os.getenv("BONDSMITH_TEST_PROFILE", "quick") == "full" else 100
     bdcs = ("Unadjusted", "Following", "ModifiedFollowing", "Preceding")
     cals = ("WeekendsOnly", "IN_NSE", "US_SIFMA")
     freqs = (1, 2, 4, 12)
 
-    for idx in range(500):
+    for idx in range(n_bonds):
         dcc = ALL_DAY_COUNTS[idx % len(ALL_DAY_COUNTS)]
         freq = freqs[idx % len(freqs)]
         bdc = bdcs[idx % len(bdcs)]

@@ -43,7 +43,7 @@ RUN mkdir -p /home/bondsmith/.cache/numba /tmp/bondsmith_out \
 
 USER bondsmith
 
-RUN python -c "import numba, numpy; print('numba', numba.__version__, 'numpy', numpy.__version__)"
+RUN python -c "import numba, numpy; from bondsmith.pricing import warmup_numba; warmup_numba(); print('numba', numba.__version__, 'numpy', numpy.__version__)"
 
 ENTRYPOINT ["bondsmith"]
 CMD ["run"]
@@ -62,7 +62,7 @@ RUN mkdir -p /home/bondsmith/.cache/numba /tmp/bondsmith_out \
 
 USER bondsmith
 
-RUN python -c "import numba, numpy; print('numba', numba.__version__, 'numpy', numpy.__version__)"
+RUN python -c "import numba, numpy; from bondsmith.pricing import warmup_numba; warmup_numba(); print('numba', numba.__version__, 'numpy', numpy.__version__)"
 
 EXPOSE 8000
 

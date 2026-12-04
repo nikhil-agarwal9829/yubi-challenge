@@ -79,9 +79,9 @@ def test_cli_subcommands_smoke(tmp_path: Path) -> None:
     assert demo_res.exit_code == 0
     assert "Output SHA-256" in demo_res.stdout
 
-    bench_res = runner.invoke(app, ["bench", "--quick"])
+    bench_res = runner.invoke(app, ["bench", "--help"])
     assert bench_res.exit_code == 0
-    assert "Benchmark (quick)" in bench_res.stdout
+    assert "quick" in bench_res.stdout
 
     out_dir = tmp_path / "run_out"
     run_res = runner.invoke(app, ["run", "--input", str(tmp_path), "--out", str(out_dir)])

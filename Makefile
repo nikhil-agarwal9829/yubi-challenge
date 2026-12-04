@@ -3,6 +3,7 @@
 IMAGE_TEST := bondsmith:test
 IMAGE_RUNTIME := bondsmith:runtime
 OUT ?= ./out
+BENCH_MAX_N ?= 1000000
 
 run:
 	docker build --target test -t $(IMAGE_TEST) .
@@ -26,7 +27,7 @@ test-full:
 	BONDSMITH_TEST_PROFILE=full uv run pytest -q --cov=src --cov-report=term-missing
 
 bench:
-	uv run python benchmarks/run_benchmarks.py
+	uv run python benchmarks/run_benchmarks.py --max-n $(BENCH_MAX_N)
 
 data:
 	uv run bondsmith simulate --n 1000 --seed 42 --out data/sample

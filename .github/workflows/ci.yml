@@ -51,6 +51,17 @@ jobs:
       - name: Run tests in container-copied subset layout
         run: uv run python scripts/check_container_layout.py
 
+      - name: Run 100k performance benchmarks
+        run: make bench BENCH_MAX_N=100000
+
+      - name: Upload 100k CI benchmark artifacts
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ci-benchmarks-100k
+          path: |
+            benchmarks/results.json
+            benchmarks/RESULTS.md
+
   docker:
     runs-on: ubuntu-latest
     steps:

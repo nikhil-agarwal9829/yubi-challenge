@@ -148,6 +148,10 @@ def price(
     valuation_date: Annotated[
         str | None, typer.Option("--valuation-date", help="Valuation date YYYY-MM-DD.")
     ] = None,
+    backend: Annotated[
+        str | None,
+        typer.Option("--backend", help="Pricing backend: scalar, numpy, or numba."),
+    ] = None,
     out: Annotated[Path | None, typer.Option("--out", help="Write JSON pricing results.")] = None,
 ) -> None:
     """Price bond(s) from yield, clean price, dirty price, or file quotes."""
@@ -185,6 +189,7 @@ def price(
                     if dirty_price is not None
                     else (qt.dirty_price if qt and y_override is None else None)
                 ),
+                backend=backend,
             )
             results.append(res)
     except BondsmithError as exc:
@@ -226,6 +231,10 @@ def yield_cmd(
     valuation_date: Annotated[
         str | None, typer.Option("--valuation-date", help="Valuation date YYYY-MM-DD.")
     ] = None,
+    backend: Annotated[
+        str | None,
+        typer.Option("--backend", help="Pricing backend: scalar, numpy, or numba."),
+    ] = None,
 ) -> None:
     """Solve Yield-to-Maturity from clean or dirty market price."""
     try:
@@ -241,15 +250,34 @@ def yield_cmd(
         for col in ("Bond ID", "YTM (%)", "Method", "Iterations", "Clean", "Dirty"):
             table.add_column(col)
         for ts in bundle.term_sheets[:20]:
-            yres = solve_ytm(ts, resolved_settle, clean_price=clean_price, dirty_price=dirty_price)
-            table.add_row(
-                ts.bond_id,
-                f"{yres.ytm * 100.0:.6f}",
-                yres.method,
-                str(yres.iterations),
-                f"{yres.clean_price:.6f}",
-                f"{yres.dirty_price:.6f}",
-            )
+            if backend is not None and backend.lower() != "scalar":
+                pr = price_bond(
+                    ts,
+                    resolved_settle,
+                    clean_price=clean_price,
+                    dirty_price=dirty_price,
+                    backend=backend,
+                )
+                table.add_row(
+                    ts.bond_id,
+                    f"{pr.ytm * 100.0:.6f}",
+                    pr.backend_used,
+                    "-",
+                    f"{pr.clean_price:.6f}",
+                    f"{pr.dirty_price:.6f}",
+                )
+            else:
+                yres = solve_ytm(
+                    ts, resolved_settle, clean_price=clean_price, dirty_price=dirty_price
+                )
+                table.add_row(
+                    ts.bond_id,
+                    f"{yres.ytm * 100.0:.6f}",
+                    yres.method,
+                    str(yres.iterations),
+                    f"{yres.clean_price:.6f}",
+                    f"{yres.dirty_price:.6f}",
+                )
         console.print(table)
     except BondsmithError as exc:
         console.print(f"[red]YTM solve failed:[/red] {exc}")
@@ -531,9 +559,17 @@ def run(
         float | None,
         typer.Option("--default-yield", help="Fallback yield when bond has no quote."),
     ] = None,
+    backend: Annotated[
+        str | None,
+        typer.Option("--backend", help="Pricing backend override: scalar, numpy, or numba."),
+    ] = None,
     skip_tests: Annotated[
         bool,
         typer.Option("--skip-tests", help="Skip quick pytest verification during run."),
+    ] = False,
+    skip_bench: Annotated[
+        bool,
+        typer.Option("--skip-bench", help="Skip quick benchmark summary during run."),
     ] = False,
 ) -> None:
     """End-to-end deterministic run on data/sample (plus tests/bench) or custom --input folder."""
@@ -547,6 +583,7 @@ def run(
         out_dir,
         valuation_date=_parse_iso_opt(valuation_date),
         default_yield=_normalise_cli_yield(default_yield),
+        backend=backend,
     )
 
     if input_dir is None:
@@ -556,7 +593,8 @@ def run(
             proc = subprocess.run([sys.executable, "-m", "pytest", "-q"], env=env, check=False)
             if proc.returncode != 0:
                 raise typer.Exit(code=proc.returncode)
-        bench(quick=True)
+        if not skip_bench:
+            bench(quick=True)
 
     table = Table(title="Bondsmith Run Summary")
     table.add_column("Metric", style="cyan")
@@ -575,11 +613,49 @@ def run(
 
 @app.command()
 def bench(
-    quick: Annotated[bool, typer.Option("--quick", help="Run quick benchmark subset.")] = False,
+    quick: Annotated[bool, typer.Option("--quick", help="Run quick 10k-bond benchmark.")] = False,
+    max_n: Annotated[
+        int, typer.Option("--max-n", help="Max scale in full benchmark mode.")
+    ] = 1_000_000,
+    repeats: Annotated[
+        int, typer.Option("--repeats", help="Repeated runs per benchmark cell.")
+    ] = 5,
+    out_json: Annotated[
+        Path | None, typer.Option("--out-json", help="Optional path for benchmark JSON.")
+    ] = None,
+    out_md: Annotated[
+        Path | None, typer.Option("--out-md", help="Optional path for benchmark Markdown.")
+    ] = None,
 ) -> None:
-    """Placeholder benchmark hook (implemented in Phase 7)."""
-    mode = "quick" if quick else "full"
-    console.print(f"[cyan]Benchmark ({mode})[/cyan]: Phase 3 scalar pricing active.")
+    """Run deterministic Bondsmith performance benchmarks (quick=10k, full=up to max-n)."""
+    from bondsmith.benchmark import run_benchmark_suite
+
+    report = run_benchmark_suite(
+        quick=quick, max_n=max_n, repeats=repeats, out_json=out_json, out_md=out_md
+    )
+    table = Table(title=f"Bondsmith Benchmark Summary ({report['mode']})")
+    for col in ("Scale", "Op", "Backend", "Median bonds/s", "Speedup"):
+        table.add_column(
+            col, justify="right" if col in ("Scale", "Median bonds/s", "Speedup") else "left"
+        )
+
+    for scale_k, ops in report["throughput"].items():
+        for op in ("price", "ytm", "risk"):
+            if op not in ops:
+                continue
+            for bname in ("scalar", "numpy", "numba"):
+                if bname not in ops[op]:
+                    continue
+                d = ops[op][bname]
+                sp = d.get("speedup_vs_scalar")
+                table.add_row(
+                    f"{int(scale_k):,}",
+                    op,
+                    bname,
+                    f"{d['bonds_per_sec_median']:,.0f}",
+                    f"{sp:.1f}x" if sp is not None else "-",
+                )
+    console.print(table)
 
 
 @app.command()

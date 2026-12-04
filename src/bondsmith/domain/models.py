@@ -47,6 +47,12 @@ class CouponStep(BaseModel):
     effective_date: date
     rate: NonNegativeFloat
 
+    @model_validator(mode="after")
+    def _check_rate_bounds(self) -> CouponStep:
+        if self.rate > 0.5:
+            raise ValueError("coupon_rate out of bounds")
+        return self
+
 
 class AmortisationStep(BaseModel):
     """Single principal amortisation schedule entry."""
@@ -168,6 +174,8 @@ class TermSheet(BaseModel):
         else:
             if self.coupon_rate is None:
                 raise ValueError("missing coupon_rate")
+            if self.coupon_rate > 0.5:
+                raise ValueError("coupon_rate out of bounds")
             if self.frequency not in COUPON_BEARING_FREQUENCIES:
                 raise ValueError("frequency must be in {1, 2, 4, 12} for coupon-bearing bonds")
 
@@ -416,6 +424,7 @@ class IngestionReport(BaseModel):
     column_mapping: dict[str, str] = Field(default_factory=dict)
     ignored_fields: list[str] = Field(default_factory=list)
     suggested_mappings: dict[str, tuple[str, float]] = Field(default_factory=dict)
+    column_units: dict[str, dict[str, Any]] = Field(default_factory=dict)
     conversions: list[dict[str, Any]] = Field(default_factory=list)
     defaults_applied: dict[str, int] = Field(default_factory=dict)
     row_defaults: list[dict[str, Any]] = Field(default_factory=list)

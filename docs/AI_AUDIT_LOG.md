@@ -38,4 +38,28 @@ Record every real case where AI-generated code was wrong, as it happens. Do not 
 - **Root cause:** Over-eager sentinel handling in `is_blank` shadowed valid fixed-income domain tokens (`"None"` means unadjusted business-day convention and zero-coupon frequency).
 - **Fix:** Checked `_BDC_MAP` and `_FREQ_MAP` prior to `is_blank` in `normalise.py`, and exempted `business_day_convention` and `frequency` from the `"none"` branch of `is_blank` in `validator.py`.
 - **Regression test added:** `tests/unit/test_normalisers.py::test_normalise_enums_and_tenor` (`normalise_bdc("None")`, `normalise_frequency("None")`) and `tests/ingest/test_ingestion_pipeline.py::test_ingest_all_supported_formats` (`BDC1` row with `business_day_convention=None`).
-- **Commit:** Caught and fixed during Phase 2 implementation before commit
+- **Commit:** `f390969`
+
+---
+
+## Entry 4 — Decimal-comma `"7,50"` parsed as `750%`, misleading conversion log, and missing coupon upper bound
+- **Date/time:** 2026-12-04 16:08 IST
+- **File / function:** `src/bondsmith/ingest/normalise.py::normalise_number`, `normalise_rate`, and `src/bondsmith/domain/models.py::TermSheet`
+- **What the AI generated:** `normalise_number` unconditionally stripped `,`, turning `"7,50"` into `750.0`; `normalise_rate` then divided by `100` to `7.5` (750%) and accepted it without an upper coupon sanity bound, while logging `"7,50' -> 7.5"` (unverified against real financial bounds).
+- **How it was caught:** Manual review of Phase 2 on real test inputs (not caught by automated tests).
+- **Root cause:** Stripping all commas assumes US/Indian thousands grouping (`1,000`, `1,00,000`) and fails on European decimal-comma inputs (`7,50`), while `TermSheet` lacked a `[0, 0.5]` `coupon_rate` sanity bound.
+- **Fix:** Added column-level thousands-grouping detection (`ColumnScanStats`) so `"7,50"` parses as `7.50` (`0.075`) only when the column has no thousands-grouped values (otherwise quarantined as ambiguous), generated conversion logs strictly from the final stored value, and enforced `coupon_rate in [0.0, 0.5]` with exact quarantine reason `"coupon_rate out of bounds"`.
+- **Regression test added:** `tests/ingest/test_ingestion_pipeline.py::test_decimal_comma_and_out_of_bounds_coupon`
+- **Commit:** Fixed in the Phase 2 manual-review follow-up commit
+
+---
+
+## Entry 5 — Per-value rate unit inference misclassified mixed numeric columns (`[1.5, 1, 0.9, 0.5]`)
+- **Date/time:** 2026-12-04 16:08 IST
+- **File / function:** `src/bondsmith/ingest/normalise.py::normalise_rate` and `src/bondsmith/ingest/pipeline.py`
+- **What the AI generated:** `normalise_rate` decided percent vs decimal independently per cell using `abs(num) > 1.0`, so in one column `1.5` became `0.015` (1.5%) while `1`, `0.9`, and `0.5` stayed `1.0` (100%), `0.9` (90%), and `0.5` (50%).
+- **How it was caught:** Manual review of Phase 2 on mixed-rate columns (not caught by automated tests).
+- **Root cause:** Row-wise unit heuristics break whenever a percent-quoted column contains values `<= 1.0` (e.g., `0.5%`, `0.9%`, `1.0%`) alongside values `> 1.0`.
+- **Fix:** Added streaming `O(1)`-memory `ColumnScanStats` pass in `pipeline.py` that infers the rate/yield/spread unit once per column (`decimal` iff all unsuffixed numeric values `<= 0.30`, else `percent`/`bps`; explicit `%`/`bp` suffixes override per cell; `--rate-unit` overrides column-wide), records `column_units` and evidence in `IngestionReport`, and warns when evidence is weak (`max in [0.20, 0.30]`).
+- **Regression test added:** `tests/ingest/test_ingestion_pipeline.py::test_column_level_rate_unit_inference_coupons_yields_spreads` and `tests/ingest/test_ingestion_pipeline.py::test_coupon_representation_invariance_across_units`
+- **Commit:** Fixed in the Phase 2 manual-review follow-up commit

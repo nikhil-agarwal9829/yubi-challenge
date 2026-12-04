@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import Any
 
 import yaml
-from rapidfuzz import fuzz, process
+from rapidfuzz import fuzz
 
 from bondsmith.ingest.normalise import normalise_header
 
@@ -45,12 +45,39 @@ def load_aliases() -> tuple[dict[str, str], tuple[str, ...]]:
     return lookup, tuple(sorted(canonical_fields))
 
 
-def map_headers(
-    raw_headers: Iterable[str],
-    *,
-    suggestion_cutoff: float = 70.0,
-) -> HeaderMappingResult:
-    """Map raw headers via exact normalised alias match and suggest fuzzy matches only."""
+def _suggest_canonical(
+    norm_header: str,
+    lookup: dict[str, str],
+    canonical_choices: tuple[str, ...],
+) -> tuple[str, float]:
+    """Score a normalised header against canonical fields and aliases (suggest-only)."""
+    best_field = canonical_choices[0]
+    best_score = -1.0
+
+    # Score against every canonical name (weight 1.0) and alias (slight 0.98 tiebreak)
+    candidates: list[tuple[str, str, float]] = [(c, c, 1.0) for c in canonical_choices]
+    for alias_norm, canon in lookup.items():
+        if alias_norm != canon:
+            candidates.append((alias_norm, canon, 0.98))
+
+    for term, canonical_target, weight in candidates:
+        wratio = float(fuzz.WRatio(norm_header, term))
+        token_set = float(fuzz.token_set_ratio(norm_header, term))
+        prefix_score = 0.0
+        if len(norm_header) >= 3 and (term.startswith(norm_header) or norm_header.startswith(term)):
+            shorter = min(len(norm_header), len(term))
+            longer = max(len(norm_header), len(term))
+            prefix_score = 80.0 + 20.0 * (shorter / longer)
+        score = max(wratio, token_set, prefix_score) * weight
+        if score > best_score:
+            best_score = score
+            best_field = canonical_target
+
+    return best_field, round(best_score, 2)
+
+
+def map_headers(raw_headers: Iterable[str]) -> HeaderMappingResult:
+    """Map raw headers via exact normalised alias match; always suggest for ignored headers."""
     lookup, canonical_choices = load_aliases()
 
     column_mapping: dict[str, str] = {}
@@ -72,16 +99,8 @@ def map_headers(
                 continue
 
         ignored_fields.append(raw_header)
-        if norm:
-            match = process.extractOne(
-                norm,
-                canonical_choices,
-                scorer=fuzz.WRatio,
-                score_cutoff=suggestion_cutoff,
-            )
-            if match is not None:
-                best_field, score, _ = match
-                suggested_mappings[raw_header] = (str(best_field), round(float(score), 2))
+        query = norm if norm else raw_header.strip().lower()
+        suggested_mappings[raw_header] = _suggest_canonical(query, lookup, canonical_choices)
 
     return HeaderMappingResult(
         column_mapping=column_mapping,

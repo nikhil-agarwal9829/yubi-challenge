@@ -291,3 +291,169 @@ def test_fuzz_arbitrary_headers_and_cells_never_crash(
     bundle = ingest_file(csv_path)
     assert bundle.report.rows_read <= 1
     assert bundle.report.rows_accepted + bundle.report.rows_quarantined == bundle.report.rows_read
+
+
+def test_decimal_comma_and_out_of_bounds_coupon(tmp_path: Path) -> None:
+    """'7,50' parses to 0.075 when no thousands exist; '750%' and >0.5 quarantine."""
+    p = tmp_path / "comma_and_oob.csv"
+    p.write_text(
+        "bond_id;coupon_rate;issue_date;maturity_date\n"
+        "C_COMMA;7,50;2024-01-01;2034-01-01\n"
+        "C_750PCT;750%;2024-01-01;2034-01-01\n"
+        "C_OOB_PCT;65;2024-01-01;2034-01-01\n",
+        encoding="utf-8",
+    )
+    bundle = ingest_file(p)
+    assert bundle.report.rows_accepted == 1
+    assert bundle.term_sheets[0].bond_id == "C_COMMA"
+    assert bundle.term_sheets[0].coupon_rate == pytest.approx(0.075, abs=1e-12)
+    # Conversion log must reflect actual stored value 0.075, never 7.5
+    row1_logs = [c["detail"] for c in bundle.report.conversions if c["row_number"] == 1]
+    assert row1_logs and "0.075" in row1_logs[0] and "-> 7.5 " not in row1_logs[0]
+
+    assert bundle.report.rows_quarantined == 2
+    reasons = {q.row_number: q.reasons for q in bundle.report.quarantined_rows}
+    assert reasons[2] == ["coupon_rate out of bounds"]
+    assert reasons[3] == ["coupon_rate out of bounds"]
+
+    # Out-of-bounds rate in a decimal-only column (0.65 > 0.5) also quarantines
+    p_dec_oob = tmp_path / "dec_oob.csv"
+    p_dec_oob.write_text(
+        "bond_id,coupon_rate,issue_date,maturity_date\nC_DEC_OOB,0.65,2024-01-01,2034-01-01\n",
+        encoding="utf-8",
+    )
+    b_dec_oob = ingest_file(p_dec_oob, rate_unit="decimal")
+    assert b_dec_oob.report.rows_quarantined == 1
+    assert b_dec_oob.report.quarantined_rows[0].reasons == ["coupon_rate out of bounds"]
+
+    # Ambiguous '7,50' in a column that ALSO has thousands-grouped '1,000%' must quarantine
+    amb = tmp_path / "amb_comma.csv"
+    amb.write_text(
+        "bond_id;coupon_rate;issue_date;maturity_date\n"
+        "A1;1,000%;2024-01-01;2034-01-01\n"
+        "A2;7,50;2024-01-01;2034-01-01\n",
+        encoding="utf-8",
+    )
+    amb_bundle = ingest_file(amb)
+    assert amb_bundle.report.rows_quarantined == 2
+
+
+def test_column_level_rate_unit_inference_coupons_yields_spreads(tmp_path: Path) -> None:
+    """Rate/yield/spread units are inferred ONCE per column with evidence and weak warnings."""
+    # Mixed column [1.5, 1, 0.9, 0.5] must all be treated as percent -> 0.015, 0.01, 0.009, 0.005
+    mixed = tmp_path / "mixed.csv"
+    mixed.write_text(
+        "bond_id,coupon_rate,issue_date,maturity_date\n"
+        "M1,1.5,2024-01-01,2034-01-01\n"
+        "M2,1,2024-01-01,2034-01-01\n"
+        "M3,0.9,2024-01-01,2034-01-01\n"
+        "M4,0.5,2024-01-01,2034-01-01\n",
+        encoding="utf-8",
+    )
+    b_mix = ingest_file(mixed)
+    assert [t.coupon_rate for t in b_mix.term_sheets] == pytest.approx(
+        [0.015, 0.01, 0.009, 0.005], abs=1e-12
+    )
+    assert b_mix.report.column_units["coupon_rate"]["unit"] == "percent"
+
+    # All-decimal column [0.0825, 0.07] -> decimal
+    dec_csv = tmp_path / "dec.csv"
+    dec_csv.write_text(
+        "bond_id,coupon_rate,issue_date,maturity_date\n"
+        "D1,0.0825,2024-01-01,2034-01-01\n"
+        "D2,0.07,2024-01-01,2034-01-01\n",
+        encoding="utf-8",
+    )
+    b_dec = ingest_file(dec_csv)
+    assert [t.coupon_rate for t in b_dec.term_sheets] == pytest.approx([0.0825, 0.07], abs=1e-12)
+    assert b_dec.report.column_units["coupon_rate"]["unit"] == "decimal"
+    assert b_dec.report.column_units["coupon_rate"]["weak_evidence"] is False
+
+    # Weak evidence [0.25, 0.22] (all <= 0.30 and max >= 0.20) warns
+    weak_csv = tmp_path / "weak.csv"
+    weak_csv.write_text(
+        "bond_id,coupon_rate,issue_date,maturity_date\n"
+        "W1,0.25,2024-01-01,2034-01-01\n"
+        "W2,0.22,2024-01-01,2034-01-01\n",
+        encoding="utf-8",
+    )
+    b_weak = ingest_file(weak_csv)
+    assert b_weak.report.column_units["coupon_rate"]["unit"] == "decimal"
+    assert b_weak.report.column_units["coupon_rate"]["weak_evidence"] is True
+    assert any("weak unit evidence" in w for w in b_weak.report.warnings)
+
+    # Same column-level rule on quotes (yield_rate & spread_bps)
+    q_csv = tmp_path / "quotes_mixed.csv"
+    q_csv.write_text(
+        "bond_id,yield_rate,spread_bps\nQ1,1.2,120\nQ2,0.8,85\n",
+        encoding="utf-8",
+    )
+    b_q = ingest_file(q_csv)
+    assert [q.yield_rate for q in b_q.quotes] == pytest.approx([0.012, 0.008], abs=1e-12)
+    assert [q.spread_bps for q in b_q.quotes] == pytest.approx([120.0, 85.0], abs=1e-12)
+    assert b_q.report.column_units["yield_rate"]["unit"] == "percent"
+    assert b_q.report.column_units["spread_bps"]["unit"] == "bps"
+
+
+def test_every_ignored_column_gets_suggestion(tmp_path: Path) -> None:
+    """Every ignored header receives a best suggestion and score in IngestionReport."""
+    p = tmp_path / "suggestions.csv"
+    p.write_text(
+        "bond_id,coupon_rate,issue,maturity_date,completely_unrelated_xyz\n"
+        "S1,7.0%,2024-01-01,2034-01-01,foo\n",
+        encoding="utf-8",
+    )
+    bundle = ingest_file(p)
+    assert bundle.report.column_mapping["issue"] == "issue_date"
+    assert bundle.report.ignored_fields == ["completely_unrelated_xyz"]
+    assert "completely_unrelated_xyz" in bundle.report.suggested_mappings
+    field_name, score = bundle.report.suggested_mappings["completely_unrelated_xyz"]
+    assert isinstance(field_name, str) and score >= 0.0
+
+
+@given(c=st.integers(min_value=0, max_value=30000).map(lambda k: k / 100000.0))
+def test_coupon_representation_invariance_across_units(
+    tmp_path_factory: pytest.TempPathFactory,
+    c: float,
+) -> None:
+    """Any valid coupon c in [0, 0.3] ingests identically across decimal, percent, %, and bp."""
+    tmp = tmp_path_factory.mktemp("cpn_unit_inv")
+
+    f_dec = tmp / "dec.csv"
+    f_dec.write_text(
+        f"bond_id,coupon_rate,issue_date,maturity_date\nB1,{c:.8f},2024-01-01,2034-01-01\n",
+        encoding="utf-8",
+    )
+
+    # Companion 5.0 (5%) row ensures column-level inference selects percent even when c <= 0.003
+    f_pct_num = tmp / "pct_num.csv"
+    f_pct_num.write_text(
+        "bond_id,coupon_rate,issue_date,maturity_date\n"
+        f"B1,{c * 100.0:.8f},2024-01-01,2034-01-01\n"
+        "REF,5.0,2024-01-01,2034-01-01\n",
+        encoding="utf-8",
+    )
+
+    f_pct_str = tmp / "pct_str.csv"
+    f_pct_str.write_text(
+        "bond_id,coupon_rate,issue_date,maturity_date\n"
+        f"B1,{c * 100.0:.8f}%,2024-01-01,2034-01-01\n",
+        encoding="utf-8",
+    )
+
+    f_bp_str = tmp / "bp_str.csv"
+    f_bp_str.write_text(
+        "bond_id,coupon_rate,issue_date,maturity_date\n"
+        f"B1,{c * 10000.0:.6f}bp,2024-01-01,2034-01-01\n",
+        encoding="utf-8",
+    )
+
+    r_dec = ingest_file(f_dec).term_sheets[0].coupon_rate
+    r_pct_num = ingest_file(f_pct_num).term_sheets[0].coupon_rate
+    r_pct_str = ingest_file(f_pct_str).term_sheets[0].coupon_rate
+    r_bp_str = ingest_file(f_bp_str).term_sheets[0].coupon_rate
+
+    assert r_dec == pytest.approx(c, abs=1e-12)
+    assert r_pct_num == pytest.approx(c, abs=1e-12)
+    assert r_pct_str == pytest.approx(c, abs=1e-12)
+    assert r_bp_str == pytest.approx(c, abs=1e-12)

@@ -38,8 +38,8 @@ ENV PATH="/app/.venv/bin:$PATH" \
     NUMBA_CACHE_DIR="/home/bondsmith/.cache/numba" \
     BONDSMITH_TEST_PROFILE="quick"
 
-RUN mkdir -p /home/bondsmith/.cache/numba \
-    && chown -R bondsmith:bondsmith /app /home/bondsmith/.cache/numba
+RUN mkdir -p /home/bondsmith/.cache/numba /tmp/bondsmith_out \
+    && chown bondsmith:bondsmith /app /home/bondsmith/.cache/numba /tmp/bondsmith_out
 
 USER bondsmith
 
@@ -50,15 +50,15 @@ CMD ["run"]
 
 FROM base AS runtime
 
-COPY --from=builder --chown=bondsmith:bondsmith /app/.venv /app/.venv
-COPY --from=builder --chown=bondsmith:bondsmith /app/src /app/src
-COPY --chown=bondsmith:bondsmith data /app/data
+COPY --from=builder /app/.venv /app/.venv
+COPY --from=builder /app/src /app/src
+COPY data /app/data
 
 ENV PATH="/app/.venv/bin:$PATH" \
     NUMBA_CACHE_DIR="/home/bondsmith/.cache/numba"
 
-RUN mkdir -p /home/bondsmith/.cache/numba \
-    && chown -R bondsmith:bondsmith /home/bondsmith/.cache/numba
+RUN mkdir -p /home/bondsmith/.cache/numba /tmp/bondsmith_out \
+    && chown bondsmith:bondsmith /app /home/bondsmith/.cache/numba /tmp/bondsmith_out
 
 USER bondsmith
 

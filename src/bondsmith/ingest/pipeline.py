@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Iterator
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Literal
+from typing import Any, Literal
 
 from bondsmith.domain.enums import RecordKind
 from bondsmith.domain.models import (
@@ -17,9 +17,15 @@ from bondsmith.domain.models import (
     TermSheet,
 )
 from bondsmith.ingest.mapper import HeaderMappingResult, map_headers
+from bondsmith.ingest.normalise import ColumnScanStats, ColumnUnitDecision
 from bondsmith.ingest.readers import compute_file_sha256, iter_raw_chunks, read_headers_preview
 from bondsmith.ingest.sniffer import detect_format, detect_record_kind
-from bondsmith.ingest.validator import ValidationAccumulator, validate_and_build_row
+from bondsmith.ingest.validator import (
+    SPREAD_FIELDS,
+    UNIT_MANAGED_FIELDS,
+    ValidationAccumulator,
+    validate_and_build_row,
+)
 
 
 @dataclass(frozen=True)
@@ -39,6 +45,7 @@ class _PipelineContext:
     file_sha256: str
     record_kind: RecordKind
     mapping: HeaderMappingResult
+    column_units: dict[str, dict[str, Any]]
     acc: ValidationAccumulator
 
     def build_report(self) -> IngestionReport:
@@ -53,6 +60,7 @@ class _PipelineContext:
             column_mapping=self.mapping.column_mapping,
             ignored_fields=self.mapping.ignored_fields,
             suggested_mappings=self.mapping.suggested_mappings,
+            column_units=self.column_units,
             conversions=self.acc.conversions,
             defaults_applied=self.acc.defaults_applied,
             row_defaults=self.acc.row_defaults,
@@ -60,6 +68,66 @@ class _PipelineContext:
             warnings=self.acc.warnings,
             quarantined_rows=self.acc.quarantined_rows,
         )
+
+
+def _scan_columns_streaming(
+    file_path: Path,
+    *,
+    format_detected: str,
+    sheet_name: str | None,
+    chunk_size: int,
+    initial_headers: list[str],
+    explicit_kind: RecordKind | str | None,
+    rate_unit: Literal["auto", "percent", "decimal", "bps"],
+) -> tuple[HeaderMappingResult, RecordKind, dict[str, ColumnUnitDecision]]:
+    """Pre-scan file in bounded memory to discover all headers and infer per-column units."""
+    seen_headers: list[str] = list(initial_headers)
+    seen_header_set: set[str] = set(initial_headers)
+    mapping = map_headers(seen_headers)
+    stats_by_field: dict[str, ColumnScanStats] = {}
+
+    for raw_chunk in iter_raw_chunks(
+        file_path,
+        format_detected=format_detected,
+        sheet_name=sheet_name,
+        chunk_size=chunk_size,
+    ):
+        new_keys = [
+            k
+            for _, row in raw_chunk
+            for k in row
+            if k != "__parse_error__" and k not in seen_header_set
+        ]
+        if new_keys:
+            for k in new_keys:
+                if k not in seen_header_set:
+                    seen_headers.append(k)
+                    seen_header_set.add(k)
+            mapping = map_headers(seen_headers)
+
+        unit_raw_cols = {
+            raw_h: canon
+            for raw_h, canon in mapping.column_mapping.items()
+            if canon in UNIT_MANAGED_FIELDS
+        }
+        if not unit_raw_cols:
+            continue
+
+        for canon in unit_raw_cols.values():
+            if canon not in stats_by_field:
+                stats_by_field[canon] = ColumnScanStats(field_name=canon)
+
+        for _, row in raw_chunk:
+            for raw_h, canon in unit_raw_cols.items():
+                if raw_h in row:
+                    stats_by_field[canon].observe(row[raw_h])
+
+    detected_kind = detect_record_kind(mapping.column_mapping.values(), explicit=explicit_kind)
+    decisions = {
+        canon: stats.resolve(rate_unit=rate_unit, is_spread=(canon in SPREAD_FIELDS))
+        for canon, stats in stats_by_field.items()
+    }
+    return mapping, detected_kind, decisions
 
 
 def iter_ingest_chunks(
@@ -79,8 +147,32 @@ def iter_ingest_chunks(
     file_sha = compute_file_sha256(file_path)
 
     raw_headers = read_headers_preview(file_path, format_detected=fmt, sheet_name=sheet_name)
-    mapping = map_headers(raw_headers)
-    detected_kind = detect_record_kind(mapping.column_mapping.values(), explicit=record_kind)
+    mapping, detected_kind, column_decisions = _scan_columns_streaming(
+        file_path,
+        format_detected=fmt,
+        sheet_name=sheet_name,
+        chunk_size=chunk_size,
+        initial_headers=raw_headers,
+        explicit_kind=record_kind,
+        rate_unit=rate_unit,
+    )
+
+    acc = ValidationAccumulator()
+    column_units: dict[str, dict[str, Any]] = {}
+    for canon, decision in column_decisions.items():
+        column_units[canon] = decision.to_report_dict()
+        acc.conversions.append(
+            {
+                "row_number": None,
+                "field": canon,
+                "detail": f"column_unit={decision.unit} ({decision.evidence})",
+            }
+        )
+        if decision.weak_evidence:
+            acc.warnings.append(
+                f"Column '{canon}' weak unit evidence: {decision.evidence} "
+                f"(pass --rate-unit to override)"
+            )
 
     ctx = _PipelineContext(
         path=file_path,
@@ -88,7 +180,8 @@ def iter_ingest_chunks(
         file_sha256=file_sha,
         record_kind=detected_kind,
         mapping=mapping,
-        acc=ValidationAccumulator(),
+        column_units=column_units,
+        acc=acc,
     )
 
     def _chunk_generator() -> Iterator[IngestedChunk]:
@@ -98,22 +191,6 @@ def iter_ingest_chunks(
             sheet_name=sheet_name,
             chunk_size=chunk_size,
         ):
-            # Re-check headers in case JSON/JSONL/YAML rows add keys across records
-            chunk_keys = list(
-                dict.fromkeys(k for _, r in raw_chunk for k in r if k != "__parse_error__")
-            )
-            if set(chunk_keys) - set(ctx.mapping.column_mapping) - set(ctx.mapping.ignored_fields):
-                all_keys = list(
-                    dict.fromkeys(
-                        list(ctx.mapping.column_mapping.keys())
-                        + ctx.mapping.ignored_fields
-                        + chunk_keys
-                    )
-                )
-                ctx.mapping = map_headers(all_keys)
-                if record_kind is None:
-                    ctx.record_kind = detect_record_kind(ctx.mapping.column_mapping.values())
-
             ts_list: list[TermSheet] = []
             qt_list: list[Quote] = []
             cp_list: list[CurvePoint] = []
@@ -128,6 +205,7 @@ def iter_ingest_chunks(
                     rate_unit=rate_unit,
                     dayfirst=dayfirst,
                     explicit_preset=preset,
+                    column_decisions=column_decisions,
                     acc=ctx.acc,
                 )
                 if ts is not None:

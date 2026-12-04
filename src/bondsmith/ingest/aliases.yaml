@@ -80,6 +80,8 @@ aliases:
     - par
     - par_value
     - notional
+    - nominal
+    - principal
     - denomination
     - fv
     - amt_issued
@@ -89,6 +91,9 @@ aliases:
     - px_issue
   issue_date:
     - issue_date
+    - issue
+    - iss_date
+    - iss_dt
     - issue_dt
     - allotment_date
     - start_date
@@ -219,6 +224,7 @@ aliases:
   clean_price:
     - clean_price
     - clean
+    - px
     - px_clean
     - clean_px
     - price

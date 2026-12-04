@@ -11,6 +11,7 @@ from pydantic import ValidationError as PydanticValidationError
 from bondsmith.domain.enums import CouponType, InstrumentType, RecordKind
 from bondsmith.domain.models import Bid, CurvePoint, QuarantinedRow, Quote, TermSheet
 from bondsmith.ingest.normalise import (
+    ColumnUnitDecision,
     is_blank,
     normalise_bdc,
     normalise_boolean,
@@ -20,8 +21,13 @@ from bondsmith.ingest.normalise import (
     normalise_frequency,
     normalise_number,
     normalise_rate,
+    normalise_spread_bps,
     normalise_tenor,
 )
+
+RATE_FIELDS = frozenset({"coupon_rate", "par_yield", "zero_rate", "yield_rate", "bid_yield"})
+SPREAD_FIELDS = frozenset({"spread_bps"})
+UNIT_MANAGED_FIELDS = RATE_FIELDS | SPREAD_FIELDS
 
 # Preset defaults (aligned with Phase 3 conventions registry)
 PRESET_DEFAULTS: dict[str, dict[str, Any]] = {
@@ -180,6 +186,7 @@ def _normalise_canonical_fields(
     row_number: int,
     rate_unit: Literal["auto", "percent", "decimal", "bps"],
     dayfirst: bool,
+    column_decisions: dict[str, ColumnUnitDecision],
     acc: ValidationAccumulator,
     errors: list[str],
 ) -> dict[str, Any]:
@@ -212,10 +219,43 @@ def _normalise_canonical_fields(
                 out[key] = str(raw_val).strip().lower()
             elif key == "coupon_type":
                 out[key] = normalise_coupon_type(raw_val)
-            elif key in ("coupon_rate", "par_yield", "zero_rate", "yield_rate", "bid_yield"):
-                dec, note = normalise_rate(raw_val, rate_unit=rate_unit)
+            elif key in RATE_FIELDS:
+                decision = column_decisions.get(key)
+                dec, note, used_dc = normalise_rate(
+                    raw_val,
+                    rate_unit=rate_unit,
+                    column_unit=decision.unit if decision is not None else None,
+                    allow_decimal_comma=decision.allow_decimal_comma if decision else True,
+                )
                 if dec is not None:
+                    if key == "coupon_rate" and (dec < 0.0 or dec > 0.5):
+                        errors.append("coupon_rate out of bounds")
+                        continue
                     out[key] = dec
+                    if used_dc:
+                        acc.warnings.append(
+                            f"Row {row_number}: parsed ambiguous decimal-comma {raw_val!r} "
+                            f"for {key} as stored value {dec:.10g}"
+                        )
+                    if note and len(acc.conversions) < 500:
+                        acc.conversions.append(
+                            {"row_number": row_number, "field": key, "detail": note}
+                        )
+            elif key in SPREAD_FIELDS:
+                decision = column_decisions.get(key)
+                bps_val, note, used_dc = normalise_spread_bps(
+                    raw_val,
+                    rate_unit=rate_unit,
+                    column_unit=decision.unit if decision is not None else None,
+                    allow_decimal_comma=decision.allow_decimal_comma if decision else True,
+                )
+                if bps_val is not None:
+                    out[key] = bps_val
+                    if used_dc:
+                        acc.warnings.append(
+                            f"Row {row_number}: parsed ambiguous decimal-comma {raw_val!r} "
+                            f"for {key} as stored value {bps_val:.10g} bps"
+                        )
                     if note and len(acc.conversions) < 500:
                         acc.conversions.append(
                             {"row_number": row_number, "field": key, "detail": note}
@@ -226,7 +266,6 @@ def _normalise_canonical_fields(
                 "redemption_value",
                 "clean_price",
                 "dirty_price",
-                "spread_bps",
                 "bid",
                 "ask",
                 "discount_factor",
@@ -357,7 +396,10 @@ def _format_pydantic_errors(exc: PydanticValidationError) -> list[str]:
     for err in exc.errors():
         loc = ".".join(str(part) for part in err.get("loc", ()))
         msg = str(err.get("msg", "validation error"))
-        reasons.append(f"{loc}: {msg}" if loc else msg)
+        if "coupon_rate out of bounds" in msg:
+            reasons.append("coupon_rate out of bounds")
+        else:
+            reasons.append(f"{loc}: {msg}" if loc else msg)
     return reasons
 
 
@@ -370,6 +412,7 @@ def validate_and_build_row(
     rate_unit: Literal["auto", "percent", "decimal", "bps"],
     dayfirst: bool,
     explicit_preset: str | None,
+    column_decisions: dict[str, ColumnUnitDecision] | None = None,
     acc: ValidationAccumulator,
 ) -> tuple[TermSheet | None, Quote | None, CurvePoint | None, Bid | None]:
     """Normalise, apply defaults, and validate one raw row; quarantine on any error."""
@@ -401,6 +444,7 @@ def validate_and_build_row(
         row_number=row_number,
         rate_unit=rate_unit,
         dayfirst=dayfirst,
+        column_decisions=column_decisions or {},
         acc=acc,
         errors=errors,
     )

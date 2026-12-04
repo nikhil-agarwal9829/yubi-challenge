@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import math
 import re
+from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from typing import Any, Literal
 
@@ -18,9 +19,15 @@ _CURRENCY_PREFIX_RE = re.compile(r"^\s*(?:INR|USD|EUR|GBP|JPY|RS\.?|₹|\$|€|�
 _INDIAN_SUFFIX_RE = re.compile(
     r"^\s*([+-]?[0-9][0-9,\.]*)\s*(crore|crores|cr|lakh|lakhs|lac|lacs)\s*$", re.I
 )
-_RATE_PCT_RE = re.compile(r"^\s*([+-]?[0-9][0-9,\.]*)\s*%\s*$")
-_RATE_BP_RE = re.compile(r"^\s*([+-]?[0-9][0-9,\.]*)\s*(?:bp|bps|basis\s*points?)\s*$", re.I)
+_RATE_PCT_RE = re.compile(r"^\s*([+-]?[0-9][0-9,\.\s]*)\s*%\s*$")
+_RATE_BP_RE = re.compile(r"^\s*([+-]?[0-9][0-9,\.\s]*)\s*(?:bp|bps|basis\s*points?)\s*$", re.I)
 _TENOR_RE = re.compile(r"^\s*([0-9]+(?:\.[0-9]+)?)\s*([DWMY])\s*$", re.I)
+
+_DECIMAL_COMMA_RE = re.compile(r"^[+-]?\d+,\d{1,2}$")
+_THOUSANDS_GROUPED_RE = re.compile(r"^[+-]?\d{1,3}(?:,\d{2,3})*,\d{3}(?:\.\d+)?$")
+
+RATE_DECIMAL_THRESHOLD = 0.30
+RATE_WEAK_EVIDENCE_FLOOR = 0.20
 
 _FREQ_MAP: dict[str, int] = {
     "1": 1,
@@ -155,6 +162,161 @@ _COUPON_TYPE_MAP: dict[str, str] = {
 }
 
 
+@dataclass(frozen=True)
+class ColumnUnitDecision:
+    """Inferred unit and decimal-comma policy for one rate, yield, or spread column."""
+
+    unit: Literal["decimal", "percent", "bps"]
+    evidence: str
+    weak_evidence: bool
+    allow_decimal_comma: bool
+    plain_count: int
+    min_plain: float | None
+    max_plain: float | None
+    override: bool
+
+    def to_report_dict(self) -> dict[str, Any]:
+        """Serialize decision for IngestionReport.column_units."""
+        return {
+            "unit": self.unit,
+            "evidence": self.evidence,
+            "weak_evidence": self.weak_evidence,
+            "allow_decimal_comma": self.allow_decimal_comma,
+            "plain_count": self.plain_count,
+            "min_plain": self.min_plain,
+            "max_plain": self.max_plain,
+            "override": self.override,
+        }
+
+
+@dataclass
+class ColumnScanStats:
+    """Streaming O(1)-memory statistics collected across a single column."""
+
+    field_name: str
+    has_thousands: bool = False
+    suffixed_count: int = 0
+    plain_count: int = 0
+    min_plain: float | None = None
+    max_plain: float | None = None
+    max_abs_plain: float = 0.0
+
+    def observe(self, raw_val: Any) -> None:
+        """Update column statistics from one raw cell without retaining rows."""
+        if is_blank(raw_val):
+            return
+        if isinstance(raw_val, bool):
+            return
+        if isinstance(raw_val, (int, float)):
+            num = float(raw_val)
+            if not math.isfinite(num):
+                return
+            self._record_plain(num)
+            return
+
+        text = str(raw_val).strip()
+        m_pct = _RATE_PCT_RE.match(text)
+        if m_pct:
+            body = _strip_currency_and_spaces(m_pct.group(1))
+            if _THOUSANDS_GROUPED_RE.match(body):
+                self.has_thousands = True
+            self.suffixed_count += 1
+            return
+
+        m_bp = _RATE_BP_RE.match(text)
+        if m_bp:
+            body = _strip_currency_and_spaces(m_bp.group(1))
+            if _THOUSANDS_GROUPED_RE.match(body):
+                self.has_thousands = True
+            self.suffixed_count += 1
+            return
+
+        body = _strip_currency_and_spaces(text)
+        if _THOUSANDS_GROUPED_RE.match(body):
+            self.has_thousands = True
+        try:
+            parsed_val, _ = parse_number_with_meta(raw_val, allow_decimal_comma=True)
+        except ValueError:
+            return
+        if parsed_val is not None:
+            self._record_plain(parsed_val)
+
+    def _record_plain(self, num: float) -> None:
+        self.plain_count += 1
+        if self.min_plain is None or num < self.min_plain:
+            self.min_plain = num
+        if self.max_plain is None or num > self.max_plain:
+            self.max_plain = num
+        abs_v = abs(num)
+        if abs_v > self.max_abs_plain:
+            self.max_abs_plain = abs_v
+
+    def resolve(
+        self,
+        *,
+        rate_unit: Literal["auto", "percent", "decimal", "bps"] = "auto",
+        is_spread: bool = False,
+    ) -> ColumnUnitDecision:
+        """Choose column unit once across all observed cells."""
+        allow_dc = not self.has_thousands
+        if rate_unit != "auto":
+            return ColumnUnitDecision(
+                unit=rate_unit,
+                evidence=f"explicit --rate-unit={rate_unit} override",
+                weak_evidence=False,
+                allow_decimal_comma=allow_dc,
+                plain_count=self.plain_count,
+                min_plain=self.min_plain,
+                max_plain=self.max_plain,
+                override=True,
+            )
+
+        if self.plain_count == 0:
+            default_unit: Literal["decimal", "percent", "bps"] = "bps" if is_spread else "percent"
+            return ColumnUnitDecision(
+                unit=default_unit,
+                evidence=f"all {self.suffixed_count} non-blank cells had explicit %/bp suffixes",
+                weak_evidence=False,
+                allow_decimal_comma=allow_dc,
+                plain_count=0,
+                min_plain=None,
+                max_plain=None,
+                override=False,
+            )
+
+        if self.max_abs_plain <= RATE_DECIMAL_THRESHOLD:
+            weak = self.max_abs_plain >= RATE_WEAK_EVIDENCE_FLOOR
+            target_desc = "decimal (scaled *10000 to bps)" if is_spread else "decimal"
+            return ColumnUnitDecision(
+                unit="decimal",
+                evidence=(
+                    f"all {self.plain_count} plain numeric values <= {RATE_DECIMAL_THRESHOLD:.2f} "
+                    f"(min={self.min_plain:g}, max={self.max_plain:g}) -> {target_desc}"
+                ),
+                weak_evidence=weak,
+                allow_decimal_comma=allow_dc,
+                plain_count=self.plain_count,
+                min_plain=self.min_plain,
+                max_plain=self.max_plain,
+                override=False,
+            )
+
+        chosen_unit: Literal["decimal", "percent", "bps"] = "bps" if is_spread else "percent"
+        return ColumnUnitDecision(
+            unit=chosen_unit,
+            evidence=(
+                f"plain numeric max_abs={self.max_abs_plain:g} > {RATE_DECIMAL_THRESHOLD:.2f} "
+                f"across {self.plain_count} values -> {chosen_unit}"
+            ),
+            weak_evidence=False,
+            allow_decimal_comma=allow_dc,
+            plain_count=self.plain_count,
+            min_plain=self.min_plain,
+            max_plain=self.max_plain,
+            override=False,
+        )
+
+
 def is_blank(value: Any) -> bool:
     """Return True if value represents an empty/missing cell."""
     if value is None:
@@ -162,6 +324,11 @@ def is_blank(value: Any) -> bool:
     if isinstance(value, str):
         return value.strip().lower() in ("", "na", "n/a", "null", "none", "-")
     return False
+
+
+def _strip_currency_and_spaces(text: str) -> str:
+    cleaned = _CURRENCY_PREFIX_RE.sub("", text).strip()
+    return cleaned.replace(" ", "")
 
 
 def normalise_header(raw: str) -> str:
@@ -175,17 +342,21 @@ def normalise_header(raw: str) -> str:
     return cleaned
 
 
-def normalise_number(value: Any) -> float | None:
-    """Parse numeric values, stripping currency symbols, commas, Indian grouping, and lakh/crore."""
+def parse_number_with_meta(
+    value: Any,
+    *,
+    allow_decimal_comma: bool = True,
+) -> tuple[float | None, bool]:
+    """Parse number and return (value, used_decimal_comma)."""
     if is_blank(value):
-        return None
+        return None, False
     if isinstance(value, bool):
         raise ValueError(f"Expected number, got bool {value!r}")
     if isinstance(value, (int, float)):
         num = float(value)
         if not math.isfinite(num):
             raise ValueError(f"Non-finite numeric value: {value!r}")
-        return num
+        return num, False
 
     text = str(value).strip()
     text = _CURRENCY_PREFIX_RE.sub("", text).strip()
@@ -197,14 +368,28 @@ def normalise_number(value: Any) -> float | None:
         unit = m_ind.group(2).lower()
         mult = 1e7 if unit.startswith("c") else 1e5
 
-    # Strip spaces and commas (handles both Western 1,000,000 and Indian 1,00,000)
-    compact = text.replace(",", "").replace(" ", "")
+    compact = text.replace(" ", "")
+    if _DECIMAL_COMMA_RE.match(compact):
+        if not allow_decimal_comma:
+            raise ValueError(f"Ambiguous decimal-comma value {value!r} in thousands-grouped column")
+        num = float(compact.replace(",", ".")) * mult
+        if not math.isfinite(num):
+            raise ValueError(f"Non-finite numeric value: {value!r}")
+        return num, True
+
+    compact_no_commas = compact.replace(",", "")
     try:
-        num = float(compact) * mult
+        num = float(compact_no_commas) * mult
     except ValueError as exc:
         raise ValueError(f"Invalid numeric value: {value!r}") from exc
     if not math.isfinite(num):
         raise ValueError(f"Non-finite numeric value: {value!r}")
+    return num, False
+
+
+def normalise_number(value: Any, *, allow_decimal_comma: bool = True) -> float | None:
+    """Parse numeric values, stripping currency symbols, commas, Indian grouping, and lakh/crore."""
+    num, _ = parse_number_with_meta(value, allow_decimal_comma=allow_decimal_comma)
     return num
 
 
@@ -212,40 +397,124 @@ def normalise_rate(
     value: Any,
     *,
     rate_unit: Literal["auto", "percent", "decimal", "bps"] = "auto",
-) -> tuple[float | None, str | None]:
-    """Normalise rate strings ('8.25%', '825bp') and numbers into decimal rates."""
+    column_unit: Literal["decimal", "percent", "bps"] | None = None,
+    allow_decimal_comma: bool = True,
+) -> tuple[float | None, str | None, bool]:
+    """Normalise rate strings ('8.25%', '825bp') and numbers into decimal rates.
+
+    Returns (stored_decimal_value, conversion_log_from_stored_value, used_decimal_comma).
+    """
     if is_blank(value):
-        return None, None
+        return None, None, False
 
     if isinstance(value, str):
         text = value.strip()
         m_pct = _RATE_PCT_RE.match(text)
         if m_pct:
-            raw_num = normalise_number(m_pct.group(1))
+            raw_num, used_dc = parse_number_with_meta(
+                m_pct.group(1), allow_decimal_comma=allow_decimal_comma
+            )
             assert raw_num is not None
-            return raw_num / 100.0, f"{value!r} -> {raw_num / 100.0:.8g} (% to decimal)"
+            stored = raw_num / 100.0
+            dc_note = "; decimal-comma" if used_dc else ""
+            return stored, f"{value!r} -> {stored:.10g} (% to decimal{dc_note})", used_dc
         m_bp = _RATE_BP_RE.match(text)
         if m_bp:
-            raw_num = normalise_number(m_bp.group(1))
+            raw_num, used_dc = parse_number_with_meta(
+                m_bp.group(1), allow_decimal_comma=allow_decimal_comma
+            )
             assert raw_num is not None
-            return raw_num / 10_000.0, f"{value!r} -> {raw_num / 10_000.0:.8g} (bp to decimal)"
+            stored = raw_num / 10_000.0
+            dc_note = "; decimal-comma" if used_dc else ""
+            return stored, f"{value!r} -> {stored:.10g} (bp to decimal{dc_note})", used_dc
 
-    num = normalise_number(value)
+    num, used_dc = parse_number_with_meta(value, allow_decimal_comma=allow_decimal_comma)
     if num is None:
-        return None, None
+        return None, None, False
 
-    if rate_unit == "percent":
-        return num / 100.0, f"{value!r} -> {num / 100.0:.8g} (percent override)"
-    if rate_unit == "bps":
-        return num / 10_000.0, f"{value!r} -> {num / 10_000.0:.8g} (bps override)"
-    if rate_unit == "decimal":
-        return num, None
+    effective_unit: Literal["decimal", "percent", "bps"]
+    if rate_unit != "auto":
+        effective_unit = rate_unit
+    elif column_unit is not None:
+        effective_unit = column_unit
+    else:
+        effective_unit = "decimal" if abs(num) <= RATE_DECIMAL_THRESHOLD else "percent"
 
-    # auto mode: > 1 treated as percentage points, <= 1 treated as decimal
-    if abs(num) > 1.0:
-        dec = num / 100.0
-        return dec, f"{value!r} -> {dec:.8g} (auto >1% to decimal)"
-    return num, None
+    if effective_unit == "percent":
+        stored = num / 100.0
+        dc_note = "; decimal-comma" if used_dc else ""
+        return stored, f"{value!r} -> {stored:.10g} (percent to decimal{dc_note})", used_dc
+    if effective_unit == "bps":
+        stored = num / 10_000.0
+        dc_note = "; decimal-comma" if used_dc else ""
+        return stored, f"{value!r} -> {stored:.10g} (bps to decimal{dc_note})", used_dc
+
+    stored = num
+    if used_dc:
+        return stored, f"{value!r} -> {stored:.10g} (decimal-comma as decimal)", True
+    return stored, None, False
+
+
+def normalise_spread_bps(
+    value: Any,
+    *,
+    rate_unit: Literal["auto", "percent", "decimal", "bps"] = "auto",
+    column_unit: Literal["decimal", "percent", "bps"] | None = None,
+    allow_decimal_comma: bool = True,
+) -> tuple[float | None, str | None, bool]:
+    """Normalise spread strings/numbers into canonical basis points (bps).
+
+    Returns (stored_bps_value, conversion_log_from_stored_value, used_decimal_comma).
+    """
+    if is_blank(value):
+        return None, None, False
+
+    if isinstance(value, str):
+        text = value.strip()
+        m_pct = _RATE_PCT_RE.match(text)
+        if m_pct:
+            raw_num, used_dc = parse_number_with_meta(
+                m_pct.group(1), allow_decimal_comma=allow_decimal_comma
+            )
+            assert raw_num is not None
+            stored = raw_num * 100.0
+            dc_note = "; decimal-comma" if used_dc else ""
+            return stored, f"{value!r} -> {stored:.10g} (% to bps{dc_note})", used_dc
+        m_bp = _RATE_BP_RE.match(text)
+        if m_bp:
+            raw_num, used_dc = parse_number_with_meta(
+                m_bp.group(1), allow_decimal_comma=allow_decimal_comma
+            )
+            assert raw_num is not None
+            stored = raw_num
+            dc_note = "; decimal-comma" if used_dc else ""
+            return stored, f"{value!r} -> {stored:.10g} (explicit bps{dc_note})", used_dc
+
+    num, used_dc = parse_number_with_meta(value, allow_decimal_comma=allow_decimal_comma)
+    if num is None:
+        return None, None, False
+
+    effective_unit: Literal["decimal", "percent", "bps"]
+    if rate_unit != "auto":
+        effective_unit = rate_unit
+    elif column_unit is not None:
+        effective_unit = column_unit
+    else:
+        effective_unit = "decimal" if abs(num) <= RATE_DECIMAL_THRESHOLD else "bps"
+
+    if effective_unit == "decimal":
+        stored = num * 10_000.0
+        dc_note = "; decimal-comma" if used_dc else ""
+        return stored, f"{value!r} -> {stored:.10g} (decimal to bps{dc_note})", used_dc
+    if effective_unit == "percent":
+        stored = num * 100.0
+        dc_note = "; decimal-comma" if used_dc else ""
+        return stored, f"{value!r} -> {stored:.10g} (percent to bps{dc_note})", used_dc
+
+    stored = num
+    if used_dc:
+        return stored, f"{value!r} -> {stored:.10g} (decimal-comma as bps)", True
+    return stored, None, False
 
 
 def normalise_date(

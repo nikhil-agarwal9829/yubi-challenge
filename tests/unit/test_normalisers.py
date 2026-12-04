@@ -69,7 +69,7 @@ def test_normalise_number_indian_and_currency() -> None:
 )
 def test_normalise_rate(raw: object, unit: str, expected: float) -> None:
     """Rates normalise %, bp, and numeric values consistently."""
-    val, _ = normalise_rate(raw, rate_unit=unit)  # type: ignore[arg-type]
+    val, _, _ = normalise_rate(raw, rate_unit=unit)  # type: ignore[arg-type]
     assert val == pytest.approx(expected, abs=1e-12)
 
 
@@ -128,16 +128,24 @@ def test_alias_table_and_fuzzy_suggestions() -> None:
     assert lookup["yld_ytm_mid"] == "yield_rate"
     assert lookup["day_cnt_des"] == "day_count"
 
-    res = map_headers(["SECURITY_ID", "CPN (%)", "MATURITY", "coupon_rat", "desk_tag"])
+    res = map_headers(["SECURITY_ID", "CPN (%)", "MATURITY", "issue", "coupon_rat", "desk_tag"])
     assert res.column_mapping == {
         "SECURITY_ID": "bond_id",
         "CPN (%)": "coupon_rate",
         "MATURITY": "maturity_date",
+        "issue": "issue_date",
     }
     assert res.ignored_fields == ["coupon_rat", "desk_tag"]
-    # Fuzzy suggestion offered for near-miss 'coupon_rat' without auto-applying
+    # Fuzzy suggestion offered for every ignored field without auto-applying
     assert res.suggested_mappings["coupon_rat"][0] == "coupon_rate"
+    assert "desk_tag" in res.suggested_mappings
+    assert res.suggested_mappings["desk_tag"][1] >= 0.0
     assert "coupon_rat" not in res.column_mapping
+
+    # Unmapped near-miss 'issue_dt_custom' still gets suggested as issue_date
+    res2 = map_headers(["issue_dt_custom"])
+    assert res2.ignored_fields == ["issue_dt_custom"]
+    assert res2.suggested_mappings["issue_dt_custom"][0] == "issue_date"
 
 
 def test_settlement_resolution_order(monkeypatch: pytest.MonkeyPatch) -> None:

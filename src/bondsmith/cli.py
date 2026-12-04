@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import os
+import subprocess
+import sys
 from pathlib import Path
 from typing import Annotated
 
@@ -10,6 +13,7 @@ from rich.console import Console
 from rich.table import Table
 
 from bondsmith.output import canonical_json_bytes, sha256_hex
+from bondsmith.runner import run_folder
 from bondsmith.version import APP_NAME, __version__
 
 app = typer.Typer(
@@ -86,8 +90,52 @@ def demo(
 
 
 @app.command()
+def run(
+    input_dir: Annotated[
+        Path | None,
+        typer.Option("--input", help="Input directory to ingest and price (defaults to sample)."),
+    ] = None,
+    out_dir: Annotated[
+        Path,
+        typer.Option("--out", help="Output directory for results, report, and hash."),
+    ] = Path("/tmp/bondsmith_out"),
+    skip_tests: Annotated[
+        bool,
+        typer.Option("--skip-tests", help="Skip quick pytest verification during run."),
+    ] = False,
+) -> None:
+    """End-to-end deterministic run on data/sample (plus tests/bench) or custom --input folder."""
+    target_dir = input_dir if input_dir is not None else Path("data/sample")
+    if not target_dir.is_dir():
+        console.print(f"[red]Input directory not found:[/red] {target_dir}")
+        raise typer.Exit(code=1)
+
+    report = run_folder(target_dir, out_dir)
+
+    if input_dir is None:
+        if not skip_tests:
+            env = dict(os.environ)
+            env.setdefault("BONDSMITH_TEST_PROFILE", "quick")
+            proc = subprocess.run([sys.executable, "-m", "pytest", "-q"], env=env, check=False)
+            if proc.returncode != 0:
+                raise typer.Exit(code=proc.returncode)
+        bench(quick=True)
+
+    table = Table(title="Bondsmith Run Summary")
+    table.add_column("Metric", style="cyan")
+    table.add_column("Value", style="white")
+    table.add_row("Engine", f"{APP_NAME} {__version__}")
+    table.add_row("Input Dir", str(target_dir))
+    table.add_row("Output Dir", str(out_dir))
+    table.add_row("Files Processed", str(report["files_processed"]))
+    table.add_row("Total Rows Read", str(report["total_rows_read"]))
+    table.add_row("Output SHA-256", str(report["output_sha256"]))
+    console.print(table)
+
+
+@app.command()
 def bench(
-    quick: bool = typer.Option(False, "--quick", help="Run quick benchmark subset."),
+    quick: Annotated[bool, typer.Option("--quick", help="Run quick benchmark subset.")] = False,
 ) -> None:
     """Placeholder benchmark hook (implemented in Phase 7)."""
     mode = "quick" if quick else "full"
@@ -96,8 +144,8 @@ def bench(
 
 @app.command()
 def serve(
-    host: str = typer.Option("0.0.0.0", "--host", help="Bind host."),
-    port: int = typer.Option(8000, "--port", min=1, max=65535, help="Bind port."),
+    host: Annotated[str, typer.Option("--host", help="Bind host.")] = "0.0.0.0",
+    port: Annotated[int, typer.Option("--port", min=1, max=65535, help="Bind port.")] = 8000,
 ) -> None:
     """Start the FastAPI + static Web UI server."""
     import uvicorn

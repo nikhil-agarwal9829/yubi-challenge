@@ -4,7 +4,10 @@ FROM python:3.11-slim@sha256:7032841967d07aa3353905945dc186901c89b6b319c61425f44
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
-    PIP_DISABLE_PIP_VERSION_CHECK=1
+    PYTHONHASHSEED=0 \
+    PIP_DISABLE_PIP_VERSION_CHECK=1 \
+    UV_PYTHON_DOWNLOADS=never \
+    UV_PYTHON=/usr/local/bin/python3.11
 
 RUN groupadd --gid 10001 bondsmith \
     && useradd --uid 10001 --gid 10001 --create-home --shell /bin/bash bondsmith
@@ -13,7 +16,7 @@ WORKDIR /app
 
 FROM base AS builder
 
-RUN pip install --no-cache-dir uv==0.13.12
+COPY --from=ghcr.io/astral-sh/uv:0.13.12@sha256:9a080616fc96583cc96583cc7014041433121eec66b0e00d255a25b4d9ba81397716fbb /uv /uvx /usr/local/bin/
 
 COPY pyproject.toml uv.lock ./
 RUN uv sync --frozen --no-dev --no-install-project
@@ -34,7 +37,8 @@ COPY scripts ./scripts
 COPY Makefile ./
 
 ENV PATH="/app/.venv/bin:$PATH" \
-    NUMBA_CACHE_DIR="/home/bondsmith/.cache/numba"
+    NUMBA_CACHE_DIR="/home/bondsmith/.cache/numba" \
+    BONDSMITH_TEST_PROFILE="quick"
 
 RUN mkdir -p /home/bondsmith/.cache/numba \
     && chown -R bondsmith:bondsmith /app /home/bondsmith/.cache/numba
@@ -43,7 +47,8 @@ USER bondsmith
 
 RUN python -c "import numba, numpy; print('numba', numba.__version__, 'numpy', numpy.__version__)"
 
-CMD ["bondsmith", "--version"]
+ENTRYPOINT ["bondsmith"]
+CMD ["run"]
 
 FROM base AS runtime
 

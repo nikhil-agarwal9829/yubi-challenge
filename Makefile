@@ -2,10 +2,16 @@
 
 IMAGE_TEST := bondsmith:test
 IMAGE_RUNTIME := bondsmith:runtime
+OUT ?= ./out
 
 run:
 	docker build --target test -t $(IMAGE_TEST) .
-	docker run --rm $(IMAGE_TEST) sh -c "bondsmith simulate --n 1000 --seed 42 --out /tmp/sample && bondsmith demo --data-dir /tmp/sample && BONDSMITH_TEST_PROFILE=quick pytest -q && bondsmith bench --quick"
+ifeq ($(strip $(DATA)),)
+	docker run --rm $(IMAGE_TEST)
+else
+	mkdir -p "$(OUT)" && chmod 0777 "$(OUT)"
+	docker run --rm -v "$(abspath $(DATA)):/data:ro" -v "$(abspath $(OUT)):/out" $(IMAGE_TEST) run --input /data --out /out
+endif
 
 docker-build:
 	docker build --target runtime -t $(IMAGE_RUNTIME) .

@@ -1,0 +1,92 @@
+name: Evaluator Simulation
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  evaluator-run:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Fresh checkout (no cache)
+        uses: actions/checkout@v4
+
+      - name: Run `time make run` and enforce <= 170s wall-clock limit
+        shell: bash
+        run: |
+          set -euo pipefail
+          start_ts=$(date +%s)
+          { time make run; } 2>&1 | tee evaluator_run.log
+          end_ts=$(date +%s)
+          elapsed=$((end_ts - start_ts))
+          echo "make run wall-clock seconds: ${elapsed}" | tee -a evaluator_run.log
+          if [ "${elapsed}" -gt 170 ]; then
+            echo "ERROR: make run took ${elapsed}s, exceeding 170s budget" | tee -a evaluator_run.log
+            exit 1
+          fi
+
+      - name: Prove zero network calls at runtime (--network=none)
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker run --rm --network=none bondsmith:test 2>&1 | tee -a evaluator_run.log
+          mkdir -p /tmp/eval_out
+          chmod 0777 /tmp/eval_out
+          docker run --rm --network=none \
+            -v "${PWD}/data/holdout:/data:ro" \
+            -v "/tmp/eval_out:/out" \
+            bondsmith:test run --input /data --out /out 2>&1 | tee -a evaluator_run.log
+          test -f /tmp/eval_out/results.json
+          test -f /tmp/eval_out/results.csv
+          test -f /tmp/eval_out/ingestion_report.json
+          test -f /tmp/eval_out/output_hash.txt
+
+      - name: Upload evaluator run log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: evaluator-run-log
+          path: evaluator_run.log
+
+  plain-docker-oneliner:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Fresh checkout (no cache)
+        uses: actions/checkout@v4
+
+      - name: Run README no-make Docker one-liner
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker build --target test -t bondsmith:test . && docker run --rm bondsmith:test
+
+  generalization-holdout:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Fresh checkout (no cache)
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install uv
+        run: pip install --no-cache-dir uv==0.13.12
+
+      - name: Verify uv lockfile and sync
+        env:
+          UV_PYTHON_DOWNLOADS: never
+        run: |
+          uv lock --check
+          uv sync --frozen
+
+      - name: Run generalization tests with run-number holdout seed
+        env:
+          BONDSMITH_HOLDOUT_SEED: ${{ github.run_number }}
+          BONDSMITH_TEST_PROFILE: quick
+        run: uv run pytest tests/generalization -q

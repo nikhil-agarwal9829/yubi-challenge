@@ -78,3 +78,16 @@ def test_cli_subcommands_smoke(tmp_path: Path) -> None:
     bench_res = runner.invoke(app, ["bench", "--quick"])
     assert bench_res.exit_code == 0
     assert "Benchmark (quick)" in bench_res.stdout
+
+    out_dir = tmp_path / "run_out"
+    run_res = runner.invoke(app, ["run", "--input", str(tmp_path), "--out", str(out_dir)])
+    assert run_res.exit_code == 0
+    assert (out_dir / "results.json").is_file()
+    assert (out_dir / "results.csv").is_file()
+    assert (out_dir / "ingestion_report.json").is_file()
+    assert (out_dir / "output_hash.txt").is_file()
+
+    sample_out = tmp_path / "sample_out"
+    sample_res = runner.invoke(app, ["run", "--skip-tests", "--out", str(sample_out)])
+    assert sample_res.exit_code == 0
+    assert (sample_out / "output_hash.txt").is_file()

@@ -6,6 +6,8 @@ import importlib.util
 from pathlib import Path
 from types import ModuleType
 
+import pytest
+
 
 def _load_check_pins() -> ModuleType:
     repo_root = Path(__file__).resolve().parents[2]
@@ -20,6 +22,14 @@ def _load_check_pins() -> ModuleType:
 def test_repo_pins_valid() -> None:
     """Repository Dockerfile and workflows pass all digest and SHA pinning checks."""
     repo_root = Path(__file__).resolve().parents[2]
+    if (
+        not (repo_root / "Dockerfile").is_file()
+        or not (repo_root / ".github" / "workflows").is_dir()
+    ):
+        pytest.skip(
+            "repo-level pin check runs in CI via scripts/check_pins.py; "
+            "not available inside the container"
+        )
     mod = _load_check_pins()
     errors = mod.check_repo_pins(repo_root)
     assert errors == []

@@ -281,8 +281,14 @@ def write_chaos_files(
         for i, b in enumerate(subset)
     ] + bad_rows
     csv_path = out_dir / "bonds_chaos.csv"
-    with csv_path.open("w", encoding="utf-8-sig", newline="") as fh:
-        writer = csv.DictWriter(fh, fieldnames=shuffled_cols, extrasaction="ignore", restval="")
+    with csv_path.open("w", encoding="utf-8-sig", newline="\n") as fh:
+        writer = csv.DictWriter(
+            fh,
+            fieldnames=shuffled_cols,
+            extrasaction="ignore",
+            restval="",
+            lineterminator="\n",
+        )
         writer.writeheader()
         writer.writerows(csv_rows)
     files_written["csv_bom"] = csv_path.name
@@ -295,9 +301,14 @@ def write_chaos_files(
         for i, b in enumerate(subset)
     ] + bad_rows
     semi_path = out_dir / "bonds_chaos_semi.csv"
-    with semi_path.open("w", encoding="utf-8", newline="") as fh:
+    with semi_path.open("w", encoding="utf-8", newline="\n") as fh:
         writer = csv.DictWriter(
-            fh, fieldnames=shuffled_cols, delimiter=";", extrasaction="ignore", restval=""
+            fh,
+            fieldnames=shuffled_cols,
+            delimiter=";",
+            extrasaction="ignore",
+            restval="",
+            lineterminator="\n",
         )
         writer.writeheader()
         writer.writerows(semi_rows)
@@ -309,9 +320,14 @@ def write_chaos_files(
         for i, b in enumerate(subset)
     ] + bad_rows
     tsv_path = out_dir / "bonds_chaos.tsv"
-    with tsv_path.open("w", encoding="utf-8", newline="") as fh:
+    with tsv_path.open("w", encoding="utf-8", newline="\n") as fh:
         writer = csv.DictWriter(
-            fh, fieldnames=shuffled_cols, delimiter="\t", extrasaction="ignore", restval=""
+            fh,
+            fieldnames=shuffled_cols,
+            delimiter="\t",
+            extrasaction="ignore",
+            restval="",
+            lineterminator="\n",
         )
         writer.writeheader()
         writer.writerows(tsv_rows)
@@ -320,20 +336,20 @@ def write_chaos_files(
     # 4. Nested JSON envelope
     json_path = out_dir / "bonds_chaos.json"
     json_payload = {"bonds": csv_rows}
-    json_path.write_text(json.dumps(json_payload, indent=2) + "\n", encoding="utf-8")
+    with json_path.open("w", encoding="utf-8", newline="\n") as fh:
+        fh.write(json.dumps(json_payload, indent=2) + "\n")
     files_written["json_envelope"] = json_path.name
 
     # 5. JSONL streaming format
     jsonl_path = out_dir / "bonds_chaos.jsonl"
-    jsonl_path.write_text(
-        "".join(json.dumps(r) + "\n" for r in csv_rows),
-        encoding="utf-8",
-    )
+    with jsonl_path.open("w", encoding="utf-8", newline="\n") as fh:
+        fh.write("".join(json.dumps(r) + "\n" for r in csv_rows))
     files_written["jsonl"] = jsonl_path.name
 
     # 6. YAML format
     yaml_path = out_dir / "bonds_chaos.yaml"
-    yaml_path.write_text(yaml.safe_dump(csv_rows, sort_keys=False), encoding="utf-8")
+    with yaml_path.open("w", encoding="utf-8", newline="\n") as fh:
+        fh.write(yaml.safe_dump(csv_rows, sort_keys=False))
     files_written["yaml"] = yaml_path.name
 
     # 7. XLSX with Excel serial dates
@@ -383,8 +399,10 @@ def write_chaos_files(
         "invalid_count": len(bad_specs),
         "invalid_rows": bad_specs,
         "ignored_columns": ["desk_owner", "internal_blotter_ref"],
+        "crlf_files": [],
         "files": files_written,
     }
     manifest_path = out_dir / "manifest.json"
-    manifest_path.write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
+    with manifest_path.open("w", encoding="utf-8", newline="\n") as fh:
+        fh.write(json.dumps(manifest, indent=2) + "\n")
     return manifest_path

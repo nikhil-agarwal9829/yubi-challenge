@@ -51,6 +51,7 @@
     "desk_owner",
     "internal_blotter_ref"
   ],
+  "crlf_files": [],
   "files": {
     "csv_bom": "bonds_chaos.csv",
     "csv_semicolon": "bonds_chaos_semi.csv",

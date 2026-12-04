@@ -12,6 +12,7 @@ from bondsmith.curves import bootstrap_curve, fit_nss, price_off_curve
 from bondsmith.domain import CouponType, QuoteType
 from bondsmith.ingest import ingest_file
 from bondsmith.pricing import price_bond, solve_ytm
+from bondsmith.runner import run_folder
 from bondsmith.schedule import generate_schedule
 from bondsmith.sim import (
     DEFAULT_VALUATION_DATE,
@@ -52,6 +53,34 @@ def test_simulator_determinism_by_file_hash(tmp_path: Path) -> None:
     # Note: openpyxl XLSX embeds zip timestamps unless deterministic; all text/data CSV/JSON/YAML
     # must still be identical (and openpyxl here uses constant epoch or matches identically!).
     assert hashes_a["messy/bonds_chaos.csv"] == hashes_b["messy/bonds_chaos.csv"]
+
+
+def test_generated_files_use_lf_newlines_only(tmp_path: Path) -> None:
+    """Generated text files in sim, chaos, runner, and sample contain zero CRLF bytes."""
+    sim_dir = tmp_path / "sim_lf"
+    simulate_universe(n=40, seed=42, out_dir=sim_dir, include_chaos=True)
+    manifest = json.loads((sim_dir / "messy" / "manifest.json").read_text(encoding="utf-8"))
+    allowed_crlf = set(manifest.get("crlf_files", []))
+
+    text_exts = {".csv", ".tsv", ".json", ".jsonl", ".yaml", ".yml", ".txt"}
+    for p in sorted(sim_dir.rglob("*")):
+        if p.is_file() and p.suffix.lower() in text_exts and p.name not in allowed_crlf:
+            assert b"\r\n" not in p.read_bytes(), f"Unexpected CRLF in simulated {p}"
+
+    run_out = tmp_path / "run_lf"
+    run_folder(sim_dir, run_out)
+    for p in sorted(run_out.rglob("*")):
+        if p.is_file() and p.suffix.lower() in text_exts:
+            assert b"\r\n" not in p.read_bytes(), f"Unexpected CRLF in runner output {p}"
+
+    sample_dir = Path(__file__).resolve().parents[2] / "data" / "sample"
+    sample_manifest = json.loads(
+        (sample_dir / "messy" / "manifest.json").read_text(encoding="utf-8")
+    )
+    sample_crlf = set(sample_manifest.get("crlf_files", []))
+    for p in sorted(sample_dir.rglob("*")):
+        if p.is_file() and p.suffix.lower() in text_exts and p.name not in sample_crlf:
+            assert b"\r\n" not in p.read_bytes(), f"Unexpected CRLF in data/sample {p}"
 
 
 def test_curve_base_dynamics_and_nss_fit() -> None:

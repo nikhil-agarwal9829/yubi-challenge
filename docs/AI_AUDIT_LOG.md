@@ -154,3 +154,16 @@ Record every real case where AI-generated code was wrong, as it happens. Do not 
 - **Fix:** Constructed canonical `TermSheet` par instruments inside `bootstrap_curve` (`_par_instrument_schedule`) evaluated via `extract_remaining_cashflows_and_times` using the curve's `(day_count, frequency, business_day_convention, calendar)`, prioritized `par_yield` when `prefer_par=True` (default), and harmonized `sample_base_curve` / `data/sample/curve_par.csv` to use the bootstrapped par convention (`30/360_US` semi-annual).
 - **Regression test added:** `tests/invariants/test_curve_invariants.py::test_par_bond_reprices_to_par_across_interpolators_and_tenors` (all 9 tenors × 4 interpolators × 3 day counts within `< 1e-8`)
 - **Commit:** Fixed during Phase 4 review before Phase 5 commit
+
+
+---
+
+## Entry 13 — File writers in simulator, chaos, and runner emitted CRLF on Windows
+- **Date/time:** 2026-12-04 21:55 IST
+- **File / function:** `src/bondsmith/sim/runner.py`, `src/bondsmith/sim/chaos.py`, `src/bondsmith/runner.py`, `src/bondsmith/output.py`
+- **What the AI generated:** CSV writers used Python's `csv.DictWriter` default `lineterminator="\r\n"` with `newline=""`, and text writers called `Path.write_text(..., encoding="utf-8")` without `newline="\n"`, producing `\r\n` on Windows (`data/sample/curve_par.csv`, `quotes.csv`, YAML/JSON chaos files, `output_hash.txt`, `results.csv`).
+- **How it was caught:** Caught during Phase 4/5 cross-platform review when `git add` on Windows emitted `"CRLF will be replaced by LF"` warnings and raw file bytes differed between Windows and Linux.
+- **Root cause:** `Path.write_text` defaults to `os.linesep` (`\r\n` on Windows) when `newline` is omitted, and `csv.writer`/`DictWriter` defaults `lineterminator` to `"\r\n"`.
+- **Fix:** Updated every file writer across `sim/runner.py`, `sim/chaos.py`, `runner.py`, and added `write_lf_text` in `output.py` using `newline="\n"` and `lineterminator="\n"` + `encoding="utf-8"`, regenerated `data/sample/`, and added `"crlf_files": []` to `data/sample/messy/manifest.json`.
+- **Regression test added:** `tests/sim/test_simulator.py::test_generated_files_use_lf_newlines_only` (asserts zero `\r\n` bytes in simulated, chaos, runner output, and committed `data/sample/` text files)
+- **Commit:** Fixed in LF-only writers commit on `main`

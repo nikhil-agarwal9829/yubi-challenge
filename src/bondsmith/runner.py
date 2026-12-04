@@ -234,7 +234,8 @@ def run_folder(
 
     (out_dir / "results.json").write_bytes(results_bytes)
     (out_dir / "ingestion_report.json").write_bytes(canonical_json_bytes(aggregate_report))
-    (out_dir / "output_hash.txt").write_text(f"{output_hash}\n", encoding="utf-8")
+    with (out_dir / "output_hash.txt").open("w", encoding="utf-8", newline="\n") as fh_hash:
+        fh_hash.write(f"{output_hash}\n")
 
     fieldnames = [
         "file",
@@ -253,8 +254,8 @@ def run_folder(
         "backend",
         "status",
     ]
-    with (out_dir / "results.csv").open("w", newline="", encoding="utf-8") as fh:
-        writer = csv.DictWriter(fh, fieldnames=fieldnames)
+    with (out_dir / "results.csv").open("w", newline="\n", encoding="utf-8") as fh:
+        writer = csv.DictWriter(fh, fieldnames=fieldnames, lineterminator="\n")
         writer.writeheader()
         writer.writerows(results)
 

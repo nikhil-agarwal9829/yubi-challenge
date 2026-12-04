@@ -64,8 +64,8 @@ def _write_universe_csv(bonds: list[TermSheet], path: Path) -> None:
         "redemption_value",
         "amortisation_schedule",
     ]
-    with path.open("w", encoding="utf-8", newline="") as fh:
-        writer = csv.DictWriter(fh, fieldnames=fieldnames)
+    with path.open("w", encoding="utf-8", newline="\n") as fh:
+        writer = csv.DictWriter(fh, fieldnames=fieldnames, lineterminator="\n")
         writer.writeheader()
         for b in bonds:
             writer.writerow(
@@ -135,8 +135,8 @@ def _write_quotes_csv(quotes: list[Quote], path: Path) -> None:
         "ask",
         "is_stale",
     ]
-    with path.open("w", encoding="utf-8", newline="") as fh:
-        writer = csv.DictWriter(fh, fieldnames=fieldnames)
+    with path.open("w", encoding="utf-8", newline="\n") as fh:
+        writer = csv.DictWriter(fh, fieldnames=fieldnames, lineterminator="\n")
         writer.writeheader()
         for q in quotes:
             writer.writerow(
@@ -164,8 +164,8 @@ def _write_curve_csv(curve: Curve, path: Path) -> None:
         "zero_rate",
         "discount_factor",
     ]
-    with path.open("w", encoding="utf-8", newline="") as fh:
-        writer = csv.DictWriter(fh, fieldnames=fieldnames)
+    with path.open("w", encoding="utf-8", newline="\n") as fh:
+        writer = csv.DictWriter(fh, fieldnames=fieldnames, lineterminator="\n")
         writer.writeheader()
         for p in curve.points:
             writer.writerow(
@@ -185,8 +185,8 @@ def _write_curve_csv(curve: Curve, path: Path) -> None:
 
 def _write_bidbook_csv(bids: list[Bid], path: Path) -> None:
     fieldnames = ["issue_id", "investor_id", "bid_yield", "quantity"]
-    with path.open("w", encoding="utf-8", newline="") as fh:
-        writer = csv.DictWriter(fh, fieldnames=fieldnames)
+    with path.open("w", encoding="utf-8", newline="\n") as fh:
+        writer = csv.DictWriter(fh, fieldnames=fieldnames, lineterminator="\n")
         writer.writeheader()
         for b in bids:
             writer.writerow(
@@ -352,9 +352,11 @@ def _write_hand_readable_term_sheets(out_dir: Path) -> list[Path]:
     for fname, payload in specs:
         fpath = ts_dir / fname
         if fname.endswith(".yaml"):
-            fpath.write_text(yaml.safe_dump(payload, sort_keys=False), encoding="utf-8")
+            with fpath.open("w", encoding="utf-8", newline="\n") as fh:
+                fh.write(yaml.safe_dump(payload, sort_keys=False))
         else:
-            fpath.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
+            with fpath.open("w", encoding="utf-8", newline="\n") as fh:
+                fh.write(json.dumps(payload, indent=2) + "\n")
         written.append(fpath)
     return written
 
@@ -380,18 +382,18 @@ def simulate_universe(
     if out_dir is not None:
         out_dir.mkdir(parents=True, exist_ok=True)
         cfg_path = out_dir / "config.yaml"
-        cfg_path.write_text(
-            yaml.safe_dump(
-                {
-                    "valuation_date": as_of_date.isoformat(),
-                    "default_sample_yield": round(nss.par_yield(5.0), 6),
-                    "seed": seed,
-                    "universe_size": n,
-                },
-                sort_keys=False,
-            ),
-            encoding="utf-8",
-        )
+        with cfg_path.open("w", encoding="utf-8", newline="\n") as fh:
+            fh.write(
+                yaml.safe_dump(
+                    {
+                        "valuation_date": as_of_date.isoformat(),
+                        "default_sample_yield": round(nss.par_yield(5.0), 6),
+                        "seed": seed,
+                        "universe_size": n,
+                    },
+                    sort_keys=False,
+                )
+            )
         written.append(cfg_path)
         written.extend(_write_hand_readable_term_sheets(out_dir))
 

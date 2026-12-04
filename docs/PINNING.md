@@ -1,6 +1,6 @@
 # Dependency & Container Pinning Audit
 
-Every build artifact, container image, Python runtime, and package dependency in Bondsmith is strictly pinned for deterministic reproduction and offline execution.
+Every build artifact, container image, GitHub Action, Python runtime, and package dependency in Bondsmith is strictly pinned and verified automatically by `scripts/check_pins.py` (enforced both in CI and `tests/unit/test_check_pins.py`).
 
 ## Container Base & Tooling Images
 
@@ -8,7 +8,16 @@ Every build artifact, container image, Python runtime, and package dependency in
 |---|---|---|
 | Base OS / Python Image | `python:3.11-slim@sha256:7032841967d07aa3353905945dc186901c89b6b319c61425f4439f677a4a8a34` | Multi-arch (`amd64` + `arm64`) Debian slim runtime with CPython 3.11 |
 | `uv` Binary Image | `ghcr.io/astral-sh/uv:0.13.12@sha256:9a080616fc96583cc7014041433121eec66b0e00d255a25b4d9ba81397716fbb` | Copies `/uv` and `/uvx` directly without `pip` or unpinned installers |
+| Dockerfile Frontend | *None* (`# syntax=` omitted) | Avoids pulling unpinned BuildKit frontend images |
 | OS Packages (`apt-get`) | *None* | Zero OS packages installed via `apt-get` |
+
+## GitHub Actions (40-char Commit SHA Pins, Node 24)
+
+| Action | Tag | Pinned Commit SHA |
+|---|---|---|
+| `actions/checkout` | `v7.0.1` | `3d3c42e5aac5ba805825da76410c181273ba90b1` |
+| `actions/setup-python` | `v7.1.0` | `6d4fd22b20465ccc0f7354476588e8df7c9ca0e0` |
+| `actions/upload-artifact` | `v7.0.2` | `cf430e030ddbb5b0abf93d22962f4752f3646cd9` |
 
 ## Runtime Environment Determinism Controls
 

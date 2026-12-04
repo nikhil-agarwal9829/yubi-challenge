@@ -13,7 +13,10 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Fresh checkout (no cache)
-        uses: actions/checkout@v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Verify container & action pins
+        run: python3 scripts/check_pins.py
 
       - name: Run `time make run` and enforce <= 170s wall-clock limit
         shell: bash
@@ -47,7 +50,7 @@ jobs:
 
       - name: Upload evaluator run log
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: evaluator-run-log
           path: evaluator_run.log
@@ -56,7 +59,10 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Fresh checkout (no cache)
-        uses: actions/checkout@v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Verify container & action pins
+        run: python3 scripts/check_pins.py
 
       - name: Run README no-make Docker one-liner
         shell: bash
@@ -68,10 +74,13 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Fresh checkout (no cache)
-        uses: actions/checkout@v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Verify container & action pins
+        run: python3 scripts/check_pins.py
 
       - name: Set up Python 3.11
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.11"
 

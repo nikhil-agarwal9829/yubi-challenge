@@ -32,8 +32,8 @@ data:
 	uv run bondsmith simulate --n 1000 --seed 42 --out data/sample
 
 lint:
-	uv run ruff check src tests
-	uv run ruff format --check src tests
+	uv run ruff check src tests scripts
+	uv run ruff format --check src tests scripts
 
 typecheck:
 	uv run mypy --strict src

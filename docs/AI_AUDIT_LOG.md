@@ -124,3 +124,20 @@ Record every real case where AI-generated code was wrong, as it happens. Do not 
 - **Fix:** Removed the first-period-only and `min(prev_d, cf.accrual_end)` restrictions on PV discounting in both `scalar.py` and `decimal_oracle.py`, and moved the `30/360` branch ahead of `if start > end:` in `_decimal_dcf`.
 - **Regression test added:** `tests/edge/test_bond_edge_cases.py::test_holiday_shifted_discounting_and_decimal_parity` and `tests/parity/test_quantlib_parity.py::test_quantlib_parity_seeded_universe` (all 2,000 bonds passing in `full` profile)
 - **Commit:** Fixed during Phase 3 implementation before commit
+
+
+---
+
+## Entry 11 — Settlement on holiday maturity date & Feb-clamped non-EOM regular period stub misclassification
+- **Date/time:** 2026-12-04 17:15 IST
+- **File / function:**
+  - `src/bondsmith/pricing/scalar.py::compute_accrued_interest` and `src/bondsmith/pricing/decimal_oracle.py::decimal_price_from_yield`
+  - `src/bondsmith/schedule/stubs.py::generate_coupon_periods`
+- **What the AI generated:**
+  1. Early exit `settlement_date >= bond.maturity_date` returned `0.0` accrued interest even when BDC `Following` pushed `final_payment_date` beyond `maturity_date` (e.g., Saturday maturity paid Monday, settled on Saturday).
+  2. `generate_coupon_periods` detected stubs on every period via forward check `add_months(p_start, step_months) != p_end`; on a backward-generated bond with day `29`/`30`/`31` and `eom=False`, stepping backward from `2029-05-29` clamped Feb to `2029-02-28`, then `add_months(2029-02-28, +3)` yielded `2029-05-28 != 2029-05-29`, misclassifying the regular final period as a back stub with a shortened `ACT/ACT_ICMA` reference period (`2.69396739` instead of `2.665`).
+- **How it was caught:** Extending `tests/parity/test_quantlib_parity.py` per Phase 3 review to cover maturities `29/30/31` + `Feb 28/29`, settlements in the last 40 days, `IN_NSE`/`US_SIFMA`, stubs, and zero-coupon bonds failed immediately on `QL-0113` (`settle == maturity_date < payment_date`) and `QL-0355` (`mat=2029-05-29`, `freq=4`, `eom=False`, `ACT/ACT_ICMA`).
+- **Root cause:** (1) Accrued cutoff checked unadjusted `maturity_date` instead of schedule `payment_date`; (2) stub detection checked forward day-addition against backward-stepped dates, conflating month-length clamping in February with a genuine stub.
+- **Fix:** (1) Removed `settlement_date >= bond.maturity_date` early exit in `compute_accrued_interest` and `decimal_price_from_yield` (relying on `cf.payment_date > settlement_date`); (2) checked front stubs backward (`add_months(p_end, -step_months) != p_start`) and only checked back stubs when `direction == "forward"` or `penultimate_coupon_date is not None`.
+- **Regression test added:** `tests/edge/test_bond_edge_cases.py` and `tests/parity/test_quantlib_parity.py::test_quantlib_parity_seeded_universe`
+- **Commit:** Fixed during Phase 3 review before commit

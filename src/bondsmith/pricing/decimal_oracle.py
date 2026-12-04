@@ -109,7 +109,7 @@ def decimal_price_from_yield(
         if (
             bond.coupon_type not in (CouponType.ZERO, CouponType.TBILL_DISCOUNT)
             and bond.frequency > 0
-            and start_anchor < settlement_date < bond.maturity_date
+            and start_anchor < settlement_date
         ):
             notional = Decimal(str(bond.face_value))
             redemp_total = Decimal(

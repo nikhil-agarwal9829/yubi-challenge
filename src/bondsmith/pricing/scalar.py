@@ -31,7 +31,7 @@ def compute_accrued_interest(
         return 0.0
 
     start_anchor = bond.dated_date if bond.dated_date is not None else bond.issue_date
-    if settlement_date <= start_anchor or settlement_date >= bond.maturity_date:
+    if settlement_date <= start_anchor:
         return 0.0
 
     cfs = (

@@ -87,20 +87,24 @@ def generate_coupon_periods(
         p_start = dates[idx]
         p_end = dates[idx + 1]
 
-        expected_end = add_months(p_start, step_months, end_of_month=use_eom)
-        is_stub = expected_end != p_end
+        ref_start = p_start
+        ref_end = p_end
+        is_stub = False
 
-        if idx == 0 and is_stub:
-            # Front stub: notional reference period steps backward from p_end
-            ref_end = p_end
-            ref_start = add_months(p_end, -step_months, end_of_month=use_eom)
-        elif idx == n_periods - 1 and is_stub:
-            # Back stub: notional reference period steps forward from p_start
-            ref_start = p_start
-            ref_end = add_months(p_start, step_months, end_of_month=use_eom)
-        else:
-            ref_start = p_start
-            ref_end = p_end
+        if idx == 0 and (direction == "backward" or first_coupon_date is not None):
+            expected_start = add_months(p_end, -step_months, end_of_month=use_eom)
+            if expected_start != p_start:
+                is_stub = True
+                ref_start = expected_start
+                ref_end = p_end
+        elif idx == n_periods - 1 and (
+            direction == "forward" or penultimate_coupon_date is not None
+        ):
+            expected_end = add_months(p_start, step_months, end_of_month=use_eom)
+            if expected_end != p_end:
+                is_stub = True
+                ref_start = p_start
+                ref_end = expected_end
 
         periods.append(
             CouponPeriod(

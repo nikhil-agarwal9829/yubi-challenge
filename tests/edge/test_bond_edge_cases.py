@@ -237,3 +237,41 @@ def test_holiday_shifted_discounting_and_decimal_parity() -> None:
     _, dec_dirty_p, _ = decimal_price_from_yield(b_pre, date(2033, 10, 10), 0.0827)
     assert res_pre.clean_price == pytest.approx(118.61303875137274, abs=1e-10)
     assert abs(res_pre.dirty_price - float(dec_dirty_p)) < 1e-12
+
+
+def test_maturity_on_holiday_settlement_and_feb28_clamped_icma() -> None:
+    """Cover settle == maturity_date < payment_date and Feb-clamped ACT/ACT_ICMA regular period."""
+    # QL-0113: mat=2042-01-11 (Sat), Following pays 2042-01-13 -> settling on 01-11 accrues full
+    b_mat_hol = TermSheet(
+        bond_id="MAT_HOL",
+        issue_date=date(2022, 11, 12),
+        first_coupon_date=date(2023, 1, 11),
+        maturity_date=date(2042, 1, 11),
+        coupon_rate=0.0362,
+        frequency=1,
+        day_count="ACT/360",
+        business_day_convention="Following",
+        calendar="US_SIFMA",
+    )
+    res_mh = price_bond(b_mat_hol, date(2042, 1, 11), ytm=0.05)
+    dec_clean_mh, _, dec_acc_mh = decimal_price_from_yield(b_mat_hol, date(2042, 1, 11), 0.05)
+    assert res_mh.accrued_interest == pytest.approx(3.670277777777775, abs=1e-12)
+    assert res_mh.clean_price == pytest.approx(99.9719033087766, abs=1e-10)
+    assert abs(res_mh.accrued_interest - float(dec_acc_mh)) < 1e-12
+    assert abs(res_mh.clean_price - float(dec_clean_mh)) < 1e-12
+
+    # QL-0355: quarterly 2029-05-29 with eom=False steps backward to Feb 28 -> NOT a back stub
+    b_icma = TermSheet(
+        bond_id="FEB_CLAMP_ICMA",
+        issue_date=date(2022, 5, 8),
+        maturity_date=date(2029, 5, 29),
+        coupon_rate=0.1066,
+        frequency=4,
+        day_count="ACT/ACT_ICMA",
+        business_day_convention="Preceding",
+        calendar="IN_NSE",
+        end_of_month=False,
+    )
+    cfs = generate_schedule(b_icma)
+    assert not cfs[-1].is_stub
+    assert cfs[-1].coupon_amount == pytest.approx(10.66 / 4.0, abs=1e-12)

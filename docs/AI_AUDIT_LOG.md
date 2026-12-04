@@ -26,4 +26,16 @@ Record every real case where AI-generated code was wrong, as it happens. Do not 
 - **Root cause:** The test assumed full Git repository files (`Dockerfile`, `.github/workflows/`) exist inside the test container, whereas the `test` stage intentionally copies only `src/`, `tests/`, `benchmarks/`, `data/`, `docs/`, `scripts/`, `Makefile`, `README.md`, `pyproject.toml`, and `uv.lock`. Local `pytest` passed only because it ran from the full workspace.
 - **Fix:** Updated `test_repo_pins_valid` to call `pytest.skip(...)` when `Dockerfile` or `.github/workflows` is absent (keeping `test_check_pins_rejects_bad_digest_length` unconditional via `tmp_path`), without copying `Dockerfile` or `.github` into the image. Added `scripts/check_container_layout.py` and a CI step that runs quick `pytest` from a temporary directory containing only `Dockerfile`-copied paths.
 - **Regression test / guard added:** `scripts/check_container_layout.py` (enforced in `.github/workflows/ci.yml`) and `tests/unit/test_check_pins.py::test_repo_pins_valid`
-- **Commit:** Introduced in `7e8f488`; fixed in the container-layout guard commit
+- **Commit:** Introduced in `7e8f488`; fixed in `7623000`
+
+---
+
+## Entry 3 — `is_blank("None")` swallowed `"None"` as BDC `Unadjusted` and frequency `0`
+- **Date/time:** 2026-12-04 15:52 IST
+- **File / function:** `src/bondsmith/ingest/normalise.py::normalise_bdc`, `normalise_frequency`, and `src/bondsmith/ingest/validator.py::_normalise_canonical_fields`
+- **What the AI generated:** `normalise_bdc` and `normalise_frequency` called `if is_blank(value): return None` (where `is_blank` treats `"none"` as missing) before looking up `_BDC_MAP["none"] = "Unadjusted"` and `_FREQ_MAP["none"] = 0`, and `validator.py` also skipped `"none"` via `is_blank`.
+- **How it was caught:** `tests/unit/test_normalisers.py::test_normalise_enums_and_tenor` failed with `AssertionError: assert None == 'Unadjusted'` for `normalise_bdc("None")`.
+- **Root cause:** Over-eager sentinel handling in `is_blank` shadowed valid fixed-income domain tokens (`"None"` means unadjusted business-day convention and zero-coupon frequency).
+- **Fix:** Checked `_BDC_MAP` and `_FREQ_MAP` prior to `is_blank` in `normalise.py`, and exempted `business_day_convention` and `frequency` from the `"none"` branch of `is_blank` in `validator.py`.
+- **Regression test added:** `tests/unit/test_normalisers.py::test_normalise_enums_and_tenor` (`normalise_bdc("None")`, `normalise_frequency("None")`) and `tests/ingest/test_ingestion_pipeline.py::test_ingest_all_supported_formats` (`BDC1` row with `business_day_convention=None`).
+- **Commit:** Caught and fixed during Phase 2 implementation before commit

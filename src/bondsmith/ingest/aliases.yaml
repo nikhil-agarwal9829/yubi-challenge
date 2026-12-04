@@ -1,0 +1,310 @@
+version: "1.0"
+# Exact normalised header -> canonical field name.
+# Keep deliberate holdout names (e.g. instrument_code, nominal_annual_cpn, pay_cadence) out of this file.
+aliases:
+  bond_id:
+    - bond_id
+    - id
+    - security_id
+    - sec_id
+    - secid
+    - bbgid
+    - figi
+    - cusip
+    - sedol
+    - ticker
+    - symbol
+    - instrument_id
+    - bond_code
+    - deal_id
+  isin:
+    - isin
+    - isin_code
+    - isin_no
+    - isin_number
+    - security_isin
+  name:
+    - name
+    - bond_name
+    - security_name
+    - descriptor
+    - description
+    - security_description
+    - short_name
+  issuer:
+    - issuer
+    - issuer_name
+    - obligor
+    - company
+    - company_name
+  sector:
+    - sector
+    - industry
+    - industry_sector
+    - issuer_sector
+  rating:
+    - rating
+    - credit_rating
+    - crisil_rating
+    - icra_rating
+    - care_rating
+    - sp_rating
+    - moody_rating
+  currency:
+    - currency
+    - ccy
+    - crncy
+    - curr
+    - issue_currency
+  market:
+    - market
+    - country
+    - jurisdiction
+    - market_code
+  instrument_type:
+    - instrument_type
+    - inst_type
+    - asset_class
+    - product_type
+    - security_type
+    - bond_type
+  preset:
+    - preset
+    - convention_preset
+    - market_preset
+    - template
+  face_value:
+    - face_value
+    - face_val
+    - face
+    - par
+    - par_value
+    - notional
+    - denomination
+    - fv
+    - amt_issued
+  issue_price:
+    - issue_price
+    - offer_price
+    - px_issue
+  issue_date:
+    - issue_date
+    - issue_dt
+    - allotment_date
+    - start_date
+    - orig_issue_dt
+  dated_date:
+    - dated_date
+    - dated_dt
+    - accrual_start
+    - accrual_start_date
+    - interest_start_date
+    - int_acc_dt
+  first_coupon_date:
+    - first_coupon_date
+    - first_cpn_dt
+    - first_coupon_dt
+    - first_ip_date
+  penultimate_coupon_date:
+    - penultimate_coupon_date
+    - penult_cpn_dt
+    - last_regular_coupon_date
+  maturity_date:
+    - maturity_date
+    - maturity
+    - mat
+    - mat_date
+    - mat_dt
+    - matur_date
+    - redemption_date
+    - final_maturity
+    - maturity_dt
+  coupon_type:
+    - coupon_type
+    - cpn_type
+    - cpn_typ
+    - interest_type
+    - rate_type
+  coupon_rate:
+    - coupon_rate
+    - coupon
+    - cpn
+    - cpn_rate
+    - coupon_pct
+    - interest_rate
+    - rate
+    - coupon_percent
+    - annual_coupon
+  coupon_steps:
+    - coupon_steps
+    - step_schedule
+    - step_up_schedule
+  frequency:
+    - frequency
+    - freq
+    - cpn_freq
+    - coupon_frequency
+    - pay_freq
+    - ip_freq
+    - payments_per_year
+    - payment_frequency
+  day_count:
+    - day_count
+    - daycount
+    - dcc
+    - basis
+    - accrual_basis
+    - day_cnt_des
+    - dc_conv
+    - day_count_convention
+  business_day_convention:
+    - business_day_convention
+    - bdc
+    - bus_day_conv
+    - day_roll
+    - roll_convention
+    - holiday_convention
+  calendar:
+    - calendar
+    - holiday_calendar
+    - cal
+    - trading_calendar
+  end_of_month:
+    - end_of_month
+    - eom
+    - eom_rule
+    - month_end
+  settlement_days:
+    - settlement_days
+    - settle_days
+    - t_plus
+  ex_coupon_days:
+    - ex_coupon_days
+    - ex_div_days
+    - ex_days
+  record_date_days:
+    - record_date_days
+    - record_days
+    - shut_period_days
+  redemption_value:
+    - redemption_value
+    - redemp_val
+    - redemption_price
+    - maturity_value
+  amortisation_schedule:
+    - amortisation_schedule
+    - amortization_schedule
+    - amort_schedule
+  call_schedule:
+    - call_schedule
+    - call_dates
+  put_schedule:
+    - put_schedule
+    - put_dates
+  trade_date:
+    - trade_date
+    - trd_dt
+    - deal_date
+    - valuation_date
+  settlement_date:
+    - settlement_date
+    - settle_date
+    - settle_dt
+    - settle
+    - value_date
+  quote_type:
+    - quote_type
+    - quotation_type
+    - price_type
+  clean_price:
+    - clean_price
+    - clean
+    - px_clean
+    - clean_px
+    - price
+    - px_last
+    - wtd_avg_price
+    - market_price
+  dirty_price:
+    - dirty_price
+    - dirty
+    - px_dirty
+    - full_price
+    - gross_price
+  yield_rate:
+    - yield_rate
+    - yield
+    - ytm
+    - yld
+    - yld_ytm_mid
+    - wtd_avg_yield
+    - market_yield
+  spread_bps:
+    - spread_bps
+    - spread
+    - z_spread
+    - credit_spread
+    - oas_bps
+  bid:
+    - bid
+    - px_bid
+    - bid_px
+  ask:
+    - ask
+    - offer
+    - px_ask
+    - ask_px
+  is_stale:
+    - is_stale
+    - stale
+    - illiquid
+  curve_id:
+    - curve_id
+    - curve_name
+  as_of_date:
+    - as_of_date
+    - curve_date
+    - obs_date
+  tenor:
+    - tenor
+    - term
+    - bucket
+    - maturity_tenor
+  tenor_years:
+    - tenor_years
+    - years
+    - ttm
+    - time_to_maturity
+  par_yield:
+    - par_yield
+    - par_rate
+    - gsec_par_yield
+  zero_rate:
+    - zero_rate
+    - spot_rate
+    - zero_yield
+  discount_factor:
+    - discount_factor
+    - df
+    - disc_factor
+  issue_id:
+    - issue_id
+    - auction_id
+    - tranche_id
+  investor_id:
+    - investor_id
+    - bidder_id
+    - account_id
+    - participant_id
+  bid_price:
+    - bid_price
+    - auction_bid_price
+  bid_yield:
+    - bid_yield
+    - auction_bid_yield
+  quantity:
+    - quantity
+    - qty
+    - bid_amount
+    - bid_qty
+    - order_size

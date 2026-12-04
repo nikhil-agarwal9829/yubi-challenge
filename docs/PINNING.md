@@ -49,6 +49,7 @@ Every build artifact, container image, GitHub Action, Python runtime, and packag
 | `typer` | `==0.29.3` |
 | `rich` | `==15.0.0` |
 | `orjson` | `==3.13.0` |
+| `rapidfuzz` | `==3.14.7` |
 
 ### Pinned `test` Dependency Group (Test Stage & CI)
 

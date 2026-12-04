@@ -6,12 +6,14 @@ import os
 import subprocess
 import sys
 from pathlib import Path
-from typing import Annotated
+from typing import Annotated, Literal
 
 import typer
 from rich.console import Console
 from rich.table import Table
 
+from bondsmith.domain.errors import BondsmithError
+from bondsmith.ingest.pipeline import ingest_file
 from bondsmith.output import canonical_json_bytes, sha256_hex
 from bondsmith.runner import run_folder
 from bondsmith.version import APP_NAME, __version__
@@ -48,6 +50,70 @@ def root_callback(
 
 
 @app.command()
+def ingest(
+    file: Annotated[Path, typer.Argument(help="Input file (CSV/TSV/JSON/JSONL/YAML/XLSX).")],
+    report: Annotated[
+        Path,
+        typer.Option("--report", help="Path to write IngestionReport JSON."),
+    ] = Path("ingestion_report.json"),
+    out: Annotated[
+        Path | None,
+        typer.Option("--out", help="Optional path to write canonical ingested JSON bundle."),
+    ] = None,
+    format_hint: Annotated[
+        str | None,
+        typer.Option("--format", help="Override detected file format."),
+    ] = None,
+    rate_unit: Annotated[
+        Literal["auto", "percent", "decimal", "bps"],
+        typer.Option("--rate-unit", help="Rate unit interpretation."),
+    ] = "auto",
+    dayfirst: Annotated[
+        bool,
+        typer.Option("--dayfirst/--no-dayfirst", help="Interpret ambiguous dates as DD/MM/YYYY."),
+    ] = True,
+    preset: Annotated[
+        str | None,
+        typer.Option("--preset", help="Explicit market convention preset override."),
+    ] = None,
+) -> None:
+    """Ingest a file into canonical Bondsmith models and write IngestionReport JSON."""
+    try:
+        bundle = ingest_file(
+            file,
+            format_hint=format_hint,
+            rate_unit=rate_unit,
+            dayfirst=dayfirst,
+            preset=preset,
+        )
+    except BondsmithError as exc:
+        console.print(f"[red]Ingestion failed:[/red] {exc}")
+        raise typer.Exit(code=1) from exc
+
+    rep = bundle.report
+    report.parent.mkdir(parents=True, exist_ok=True)
+    report.write_bytes(canonical_json_bytes(rep.model_dump(mode="json")))
+
+    if out is not None:
+        out.parent.mkdir(parents=True, exist_ok=True)
+        out.write_bytes(canonical_json_bytes(bundle.model_dump(mode="json")))
+
+    table = Table(title="Bondsmith Ingestion Summary")
+    table.add_column("Metric", style="cyan")
+    table.add_column("Value", style="white")
+    table.add_row("Source File", rep.source_file)
+    table.add_row("Format / Kind", f"{rep.format_detected} / {rep.record_kind.value}")
+    table.add_row("File SHA-256", rep.file_sha256[:16] + "...")
+    table.add_row("Rows Read", str(rep.rows_read))
+    table.add_row("Rows Accepted", str(rep.rows_accepted))
+    table.add_row("Rows Quarantined", str(rep.rows_quarantined))
+    table.add_row("Mapped Columns", str(len(rep.column_mapping)))
+    table.add_row("Ignored Fields", str(len(rep.ignored_fields)))
+    table.add_row("Warnings", str(len(rep.warnings)))
+    console.print(table)
+
+
+@app.command()
 def simulate(
     n: Annotated[int, typer.Option("--n", min=1, help="Number of bonds to simulate.")] = 1000,
     seed: Annotated[int, typer.Option("--seed", help="Deterministic random seed.")] = 42,
@@ -72,12 +138,12 @@ def demo(
         typer.Option("--data-dir", help="Sample data directory."),
     ] = Path("data/sample"),
 ) -> None:
-    """Run deterministic Phase 1 end-to-end smoke demo and print output SHA-256."""
+    """Run deterministic end-to-end smoke demo and print output SHA-256."""
     payload = {
         "engine": APP_NAME,
         "version": __version__,
         "data_dir": str(data_dir),
-        "status": "skeleton_ready",
+        "status": "phase2_ingest_ready",
     }
     digest = sha256_hex(canonical_json_bytes(payload))
     table = Table(title="Bondsmith Smoke Summary")
@@ -129,6 +195,8 @@ def run(
     table.add_row("Output Dir", str(out_dir))
     table.add_row("Files Processed", str(report["files_processed"]))
     table.add_row("Total Rows Read", str(report["total_rows_read"]))
+    table.add_row("Rows Accepted", str(report["total_rows_accepted"]))
+    table.add_row("Rows Quarantined", str(report["total_rows_quarantined"]))
     table.add_row("Output SHA-256", str(report["output_sha256"]))
     console.print(table)
 
@@ -139,7 +207,7 @@ def bench(
 ) -> None:
     """Placeholder benchmark hook (implemented in Phase 7)."""
     mode = "quick" if quick else "full"
-    console.print(f"[cyan]Benchmark ({mode})[/cyan]: Phase 1 skeleton verified.")
+    console.print(f"[cyan]Benchmark ({mode})[/cyan]: Phase 2 ingestion active.")
 
 
 @app.command()

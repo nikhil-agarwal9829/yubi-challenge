@@ -1,1 +1,71 @@
-"""Canonical Pydantic v2 domain models, enums, and typed errors."""
+"""Canonical Pydantic v2 domain models, enums, settlement resolver, and errors."""
+
+from bondsmith.domain.enums import (
+    AuctionMode,
+    CouponType,
+    InstrumentType,
+    QuoteType,
+    RecordKind,
+)
+from bondsmith.domain.errors import (
+    BondsmithError,
+    ConventionError,
+    ConvergenceError,
+    IngestionError,
+    ValidationError,
+    ValuationDateError,
+)
+from bondsmith.domain.models import (
+    AllocationRow,
+    AmortisationStep,
+    Bid,
+    BondScenarioImpact,
+    CashFlow,
+    CouponStep,
+    Curve,
+    CurvePoint,
+    DemandPoint,
+    DemandResult,
+    IngestionBundle,
+    IngestionReport,
+    OptionStep,
+    PricingResult,
+    QuarantinedRow,
+    Quote,
+    ScenarioResult,
+    TermSheet,
+)
+from bondsmith.domain.settlement import resolve_settlement_date
+
+__all__ = [
+    "AllocationRow",
+    "AmortisationStep",
+    "AuctionMode",
+    "Bid",
+    "BondScenarioImpact",
+    "BondsmithError",
+    "CashFlow",
+    "ConventionError",
+    "ConvergenceError",
+    "CouponStep",
+    "CouponType",
+    "Curve",
+    "CurvePoint",
+    "DemandPoint",
+    "DemandResult",
+    "IngestionBundle",
+    "IngestionError",
+    "IngestionReport",
+    "InstrumentType",
+    "OptionStep",
+    "PricingResult",
+    "QuarantinedRow",
+    "Quote",
+    "QuoteType",
+    "RecordKind",
+    "ScenarioResult",
+    "TermSheet",
+    "ValidationError",
+    "ValuationDateError",
+    "resolve_settlement_date",
+]

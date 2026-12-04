@@ -1,0 +1,73 @@
+{
+  "profile": "full",
+  "total_bonds": 2000,
+  "quantlib_version": "1.44",
+  "max_clean_abs_error": 4.604316927725449e-12,
+  "max_accrued_abs_error": 1.2434497875801753e-14,
+  "max_ytm_abs_error": 6.5503158452884236e-15,
+  "per_convention": {
+    "ACT/365F": {
+      "count": 286,
+      "max_clean_abs_error": 1.7337242752546445e-12,
+      "mean_clean_abs_error": 1.2724553345731794e-13,
+      "max_accrued_abs_error": 1.1546319456101628e-14,
+      "mean_accrued_abs_error": 5.434025837597372e-15,
+      "max_ytm_abs_error": 2.622034533938944e-15,
+      "mean_ytm_abs_error": 4.513192461555324e-16
+    },
+    "ACT/360": {
+      "count": 286,
+      "max_clean_abs_error": 1.1084466677857563e-12,
+      "mean_clean_abs_error": 1.057134178174899e-13,
+      "max_accrued_abs_error": 1.1102230246251565e-14,
+      "mean_accrued_abs_error": 5.533237160029833e-15,
+      "max_ytm_abs_error": 2.9559688030644793e-15,
+      "mean_ytm_abs_error": 4.740768772110043e-16
+    },
+    "30/360_US": {
+      "count": 286,
+      "max_clean_abs_error": 2.7853275241795927e-12,
+      "mean_clean_abs_error": 1.6834397124162374e-13,
+      "max_accrued_abs_error": 1.2434497875801753e-14,
+      "mean_accrued_abs_error": 5.582918639579804e-15,
+      "max_ytm_abs_error": 3.497202527569243e-15,
+      "mean_ytm_abs_error": 4.766486350914735e-16
+    },
+    "30/360_US_SIA": {
+      "count": 286,
+      "max_clean_abs_error": 4.604316927725449e-12,
+      "mean_clean_abs_error": 1.8523799432962612e-13,
+      "max_accrued_abs_error": 1.2434497875801753e-14,
+      "mean_accrued_abs_error": 5.622587549976037e-15,
+      "max_ytm_abs_error": 5.065392549852277e-15,
+      "mean_ytm_abs_error": 4.967617226660857e-16
+    },
+    "30E/360": {
+      "count": 286,
+      "max_clean_abs_error": 2.1742607714259066e-12,
+      "mean_clean_abs_error": 1.3602173001001918e-13,
+      "max_accrued_abs_error": 1.1324274851176597e-14,
+      "mean_accrued_abs_error": 5.265652272943723e-15,
+      "max_ytm_abs_error": 5.648259637780484e-15,
+      "mean_ytm_abs_error": 5.166594861728756e-16
+    },
+    "ACT/ACT_ICMA": {
+      "count": 285,
+      "max_clean_abs_error": 2.7284841053187847e-12,
+      "mean_clean_abs_error": 1.7112860835990624e-13,
+      "max_accrued_abs_error": 1.1546319456101628e-14,
+      "mean_accrued_abs_error": 5.773972309047456e-15,
+      "max_ytm_abs_error": 3.094746681142624e-15,
+      "mean_ytm_abs_error": 5.132225054295172e-16
+    },
+    "ACT/ACT_ISDA": {
+      "count": 285,
+      "max_clean_abs_error": 2.2737367544323206e-12,
+      "mean_clean_abs_error": 9.998395873417235e-14,
+      "max_accrued_abs_error": 1.199040866595169e-14,
+      "mean_accrued_abs_error": 5.4948279113921144e-15,
+      "max_ytm_abs_error": 6.5503158452884236e-15,
+      "mean_ytm_abs_error": 4.705909151637574e-16
+    }
+  }
+}

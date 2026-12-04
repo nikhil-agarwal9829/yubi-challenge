@@ -5,6 +5,7 @@ from __future__ import annotations
 import os
 import subprocess
 import sys
+from datetime import date
 from pathlib import Path
 from typing import Annotated, Literal
 
@@ -13,9 +14,12 @@ from rich.console import Console
 from rich.table import Table
 
 from bondsmith.domain.errors import BondsmithError
+from bondsmith.domain.settlement import resolve_settlement_date
 from bondsmith.ingest.pipeline import ingest_file
 from bondsmith.output import canonical_json_bytes, sha256_hex
+from bondsmith.pricing import price_bond, solve_ytm
 from bondsmith.runner import run_folder
+from bondsmith.schedule import generate_schedule
 from bondsmith.version import APP_NAME, __version__
 
 app = typer.Typer(
@@ -30,6 +34,23 @@ def _version_callback(value: bool) -> None:
     if value:
         typer.echo(f"{APP_NAME} {__version__}")
         raise typer.Exit()
+
+
+def _parse_iso_opt(raw: str | None) -> date | None:
+    if raw is None or not raw.strip():
+        return None
+    try:
+        return date.fromisoformat(raw.strip())
+    except ValueError as exc:
+        console.print(f"[red]Invalid date {raw!r}: expected YYYY-MM-DD[/red]")
+        raise typer.Exit(code=1) from exc
+
+
+def _normalise_cli_yield(raw_y: float | None) -> float | None:
+    if raw_y is None:
+        return None
+    # CLI convention: --yield 7.4 means 7.4%, --yield 0.074 means 7.4% if <= 0.30
+    return raw_y / 100.0 if abs(raw_y) > 0.30 else raw_y
 
 
 @app.callback()
@@ -114,6 +135,179 @@ def ingest(
 
 
 @app.command()
+def price(
+    file: Annotated[Path, typer.Argument(help="Term sheet file (CSV/JSON/YAML/XLSX).")],
+    ytm: Annotated[
+        float | None, typer.Option("--yield", help="Yield (% if >0.3 else dec).")
+    ] = None,
+    clean_price: Annotated[float | None, typer.Option("--clean-price", help="Clean price.")] = None,
+    dirty_price: Annotated[float | None, typer.Option("--dirty-price", help="Dirty price.")] = None,
+    settle: Annotated[
+        str | None, typer.Option("--settle", help="Settlement date YYYY-MM-DD.")
+    ] = None,
+    valuation_date: Annotated[
+        str | None, typer.Option("--valuation-date", help="Valuation date YYYY-MM-DD.")
+    ] = None,
+    out: Annotated[Path | None, typer.Option("--out", help="Write JSON pricing results.")] = None,
+) -> None:
+    """Price bond(s) from yield, clean price, dirty price, or file quotes."""
+    try:
+        bundle = ingest_file(file)
+        if not bundle.term_sheets:
+            console.print("[red]No valid term sheets found in file.[/red]")
+            raise typer.Exit(code=1)
+
+        cli_settle = _parse_iso_opt(settle)
+        cli_val = _parse_iso_opt(valuation_date)
+        quotes_by_id = {q.bond_id: q for q in bundle.quotes}
+        y_override = _normalise_cli_yield(ytm)
+
+        results = []
+        for ts in bundle.term_sheets:
+            qt = quotes_by_id.get(ts.bond_id)
+            resolved_settle = resolve_settlement_date(
+                quote_settlement_date=cli_settle or (qt.settlement_date if qt else None),
+                trade_date=qt.trade_date if qt else None,
+                settlement_days=ts.settlement_days,
+                cli_valuation_date=cli_val,
+            )
+            res = price_bond(
+                ts,
+                resolved_settle,
+                ytm=y_override if y_override is not None else (qt.yield_rate if qt else None),
+                clean_price=(
+                    clean_price
+                    if clean_price is not None
+                    else (qt.clean_price if qt and y_override is None else None)
+                ),
+                dirty_price=(
+                    dirty_price
+                    if dirty_price is not None
+                    else (qt.dirty_price if qt and y_override is None else None)
+                ),
+            )
+            results.append(res)
+    except BondsmithError as exc:
+        console.print(f"[red]Pricing failed:[/red] {exc}")
+        raise typer.Exit(code=1) from exc
+
+    payload = [r.model_dump(mode="json") for r in results]
+    digest = sha256_hex(canonical_json_bytes(payload))
+    if out is not None:
+        out.parent.mkdir(parents=True, exist_ok=True)
+        out.write_bytes(canonical_json_bytes({"results": payload, "output_sha256": digest}))
+
+    table = Table(title="Bondsmith Pricing Results")
+    for col in ("Bond ID", "Settle", "Clean", "Dirty", "Accrued", "YTM (%)", "ModDur", "DV01"):
+        table.add_column(col, justify="right" if col not in ("Bond ID", "Settle") else "left")
+    for r in results[:20]:
+        table.add_row(
+            r.bond_id,
+            r.settlement_date.isoformat(),
+            f"{r.clean_price:.6f}",
+            f"{r.dirty_price:.6f}",
+            f"{r.accrued_interest:.6f}",
+            f"{r.ytm * 100.0:.4f}",
+            f"{r.modified_duration:.4f}",
+            f"{r.dv01:.6f}",
+        )
+    console.print(table)
+    console.print(f"Output SHA-256: {digest}")
+
+
+@app.command(name="yield")
+def yield_cmd(
+    file: Annotated[Path, typer.Argument(help="Term sheet file.")],
+    clean_price: Annotated[float | None, typer.Option("--clean-price", help="Clean price.")] = None,
+    dirty_price: Annotated[float | None, typer.Option("--dirty-price", help="Dirty price.")] = None,
+    settle: Annotated[
+        str | None, typer.Option("--settle", help="Settlement date YYYY-MM-DD.")
+    ] = None,
+    valuation_date: Annotated[
+        str | None, typer.Option("--valuation-date", help="Valuation date YYYY-MM-DD.")
+    ] = None,
+) -> None:
+    """Solve Yield-to-Maturity from clean or dirty market price."""
+    try:
+        bundle = ingest_file(file)
+        if not bundle.term_sheets:
+            console.print("[red]No valid term sheets found in file.[/red]")
+            raise typer.Exit(code=1)
+        resolved_settle = resolve_settlement_date(
+            quote_settlement_date=_parse_iso_opt(settle),
+            cli_valuation_date=_parse_iso_opt(valuation_date),
+        )
+        table = Table(title="Bondsmith YTM Solver")
+        for col in ("Bond ID", "YTM (%)", "Method", "Iterations", "Clean", "Dirty"):
+            table.add_column(col)
+        for ts in bundle.term_sheets[:20]:
+            yres = solve_ytm(ts, resolved_settle, clean_price=clean_price, dirty_price=dirty_price)
+            table.add_row(
+                ts.bond_id,
+                f"{yres.ytm * 100.0:.6f}",
+                yres.method,
+                str(yres.iterations),
+                f"{yres.clean_price:.6f}",
+                f"{yres.dirty_price:.6f}",
+            )
+        console.print(table)
+    except BondsmithError as exc:
+        console.print(f"[red]YTM solve failed:[/red] {exc}")
+        raise typer.Exit(code=1) from exc
+
+
+@app.command()
+def cashflows(
+    file: Annotated[Path, typer.Argument(help="Term sheet file.")],
+    settle: Annotated[
+        str | None, typer.Option("--settle", help="Optional settlement date.")
+    ] = None,
+    out: Annotated[Path | None, typer.Option("--out", help="Write JSON schedule.")] = None,
+) -> None:
+    """Generate and print cash-flow schedule for bond(s) in file."""
+    try:
+        bundle = ingest_file(file)
+        if not bundle.term_sheets:
+            console.print("[red]No valid term sheets found.[/red]")
+            raise typer.Exit(code=1)
+        settle_dt = _parse_iso_opt(settle)
+        ts = bundle.term_sheets[0]
+        cfs = generate_schedule(ts, settlement_date=settle_dt)
+    except BondsmithError as exc:
+        console.print(f"[red]Schedule generation failed:[/red] {exc}")
+        raise typer.Exit(code=1) from exc
+
+    if out is not None:
+        out.parent.mkdir(parents=True, exist_ok=True)
+        out.write_bytes(canonical_json_bytes([c.model_dump(mode="json") for c in cfs]))
+
+    table = Table(title=f"Cash Flows — {ts.bond_id} ({ts.day_count})")
+    for col in (
+        "#",
+        "Accrual Start",
+        "Accrual End",
+        "Pay Date",
+        "DCF",
+        "Coupon",
+        "Principal",
+        "Stub",
+    ):
+        table.add_column(col)
+    for cf in cfs:
+        table.add_row(
+            str(cf.period_index),
+            cf.accrual_start.isoformat(),
+            cf.accrual_end.isoformat(),
+            cf.payment_date.isoformat(),
+            f"{cf.dcf:.6f}",
+            f"{cf.coupon_amount:.6f}",
+            f"{cf.principal_amount:.6f}",
+            "yes" if cf.is_stub else "no",
+        )
+    console.print(table)
+
+
+@app.command()
 def simulate(
     n: Annotated[int, typer.Option("--n", min=1, help="Number of bonds to simulate.")] = 1000,
     seed: Annotated[int, typer.Option("--seed", help="Deterministic random seed.")] = 42,
@@ -121,7 +315,7 @@ def simulate(
 ) -> None:
     """Placeholder sample-data verification/generation hook (implemented in Phase 4)."""
     out.mkdir(parents=True, exist_ok=True)
-    manifest = {"status": "placeholder", "phase": 1, "n": n, "seed": seed}
+    manifest = {"status": "placeholder", "phase": 3, "n": n, "seed": seed}
     manifest_bytes = canonical_json_bytes(manifest)
     manifest_path = out / "manifest_phase1.json"
     manifest_path.write_bytes(manifest_bytes)
@@ -139,19 +333,14 @@ def demo(
     ] = Path("data/sample"),
 ) -> None:
     """Run deterministic end-to-end smoke demo and print output SHA-256."""
-    payload = {
-        "engine": APP_NAME,
-        "version": __version__,
-        "data_dir": str(data_dir),
-        "status": "phase2_ingest_ready",
-    }
-    digest = sha256_hex(canonical_json_bytes(payload))
+    report = run_folder(data_dir, Path("/tmp/bondsmith_demo_out"))
     table = Table(title="Bondsmith Smoke Summary")
     table.add_column("Metric", style="cyan")
     table.add_column("Value", style="white")
     table.add_row("Engine", f"{APP_NAME} {__version__}")
     table.add_row("Data Dir", str(data_dir))
-    table.add_row("Output SHA-256", digest)
+    table.add_row("Bonds Priced", str(report["bonds_priced"]))
+    table.add_row("Output SHA-256", str(report["output_sha256"]))
     console.print(table)
 
 
@@ -165,6 +354,14 @@ def run(
         Path,
         typer.Option("--out", help="Output directory for results, report, and hash."),
     ] = Path("/tmp/bondsmith_out"),
+    valuation_date: Annotated[
+        str | None,
+        typer.Option("--valuation-date", help="Fallback valuation date YYYY-MM-DD."),
+    ] = None,
+    default_yield: Annotated[
+        float | None,
+        typer.Option("--default-yield", help="Fallback yield when bond has no quote."),
+    ] = None,
     skip_tests: Annotated[
         bool,
         typer.Option("--skip-tests", help="Skip quick pytest verification during run."),
@@ -176,7 +373,12 @@ def run(
         console.print(f"[red]Input directory not found:[/red] {target_dir}")
         raise typer.Exit(code=1)
 
-    report = run_folder(target_dir, out_dir)
+    report = run_folder(
+        target_dir,
+        out_dir,
+        valuation_date=_parse_iso_opt(valuation_date),
+        default_yield=_normalise_cli_yield(default_yield),
+    )
 
     if input_dir is None:
         if not skip_tests:
@@ -197,6 +399,7 @@ def run(
     table.add_row("Total Rows Read", str(report["total_rows_read"]))
     table.add_row("Rows Accepted", str(report["total_rows_accepted"]))
     table.add_row("Rows Quarantined", str(report["total_rows_quarantined"]))
+    table.add_row("Bonds Priced", str(report["bonds_priced"]))
     table.add_row("Output SHA-256", str(report["output_sha256"]))
     console.print(table)
 
@@ -207,7 +410,7 @@ def bench(
 ) -> None:
     """Placeholder benchmark hook (implemented in Phase 7)."""
     mode = "quick" if quick else "full"
-    console.print(f"[cyan]Benchmark ({mode})[/cyan]: Phase 2 ingestion active.")
+    console.print(f"[cyan]Benchmark ({mode})[/cyan]: Phase 3 scalar pricing active.")
 
 
 @app.command()

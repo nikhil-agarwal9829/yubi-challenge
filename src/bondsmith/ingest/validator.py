@@ -509,7 +509,13 @@ def validate_and_build_row(
                 acc.warnings.append(f"Row {row_number}: duplicate bond_id '{ts.bond_id}'")
             acc.seen_bond_ids.add(ts.bond_id)
 
-        if record_kind in (RecordKind.QUOTE, RecordKind.TERM_SHEET_AND_QUOTE):
+        if record_kind == RecordKind.QUOTE or (
+            record_kind == RecordKind.TERM_SHEET_AND_QUOTE
+            and any(
+                norm.get(f) is not None
+                for f in ("clean_price", "dirty_price", "yield_rate", "spread_bps")
+            )
+        ):
             qt_data = {k: v for k, v in norm.items() if k in _QUOTE_FIELDS}
             if ts is not None and not qt_data.get("bond_id"):
                 qt_data["bond_id"] = ts.bond_id

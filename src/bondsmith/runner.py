@@ -1,16 +1,38 @@
-"""Out-of-sample folder runner using the real schema-tolerant ingestion pipeline."""
+"""Out-of-sample folder runner combining schema-tolerant ingestion and scalar pricing."""
 
 from __future__ import annotations
 
 import csv
+from datetime import date
 from pathlib import Path
 from typing import Any, Literal
 
+import yaml
+
+from bondsmith.conventions import CALENDAR_REGISTRY
+from bondsmith.domain.errors import BondsmithError, ValuationDateError
+from bondsmith.domain.models import PricingResult, Quote, TermSheet
+from bondsmith.domain.settlement import resolve_settlement_date
 from bondsmith.ingest.pipeline import ingest_file
 from bondsmith.output import canonical_json_bytes, sha256_hex
+from bondsmith.pricing import price_bond
 from bondsmith.version import APP_NAME, __version__
 
 SUPPORTED_EXTENSIONS = {".csv", ".tsv", ".json", ".jsonl", ".yaml", ".yml", ".xlsx"}
+
+
+def _load_sample_config(input_dir: Path) -> tuple[date | None, float | None]:
+    cfg_path = input_dir / "config.yaml"
+    if not cfg_path.is_file():
+        return None, None
+    raw: Any = yaml.safe_load(cfg_path.read_text(encoding="utf-8"))
+    if not isinstance(raw, dict):
+        return None, None
+    val_dt_raw = raw.get("valuation_date")
+    val_dt = date.fromisoformat(str(val_dt_raw)) if val_dt_raw else None
+    sample_yld_raw = raw.get("default_sample_yield")
+    sample_yld = float(sample_yld_raw) if sample_yld_raw is not None else None
+    return val_dt, sample_yld
 
 
 def run_folder(
@@ -20,12 +42,16 @@ def run_folder(
     rate_unit: Literal["auto", "percent", "decimal", "bps"] = "auto",
     dayfirst: bool = True,
     preset: str | None = None,
+    valuation_date: date | None = None,
+    default_yield: float | None = None,
 ) -> dict[str, Any]:
-    """Ingest every supported file in input_dir and emit deterministic outputs to out_dir."""
+    """Ingest every supported file in input_dir, price all accepted bonds, write outputs."""
     if not input_dir.is_dir():
         raise FileNotFoundError(f"Input directory does not exist: {input_dir}")
 
     out_dir.mkdir(parents=True, exist_ok=True)
+    cfg_val_date, cfg_yield = _load_sample_config(input_dir)
+    fallback_yield = default_yield if default_yield is not None else cfg_yield
 
     discovered = sorted(
         (
@@ -34,6 +60,7 @@ def run_folder(
             if (
                 p.is_file()
                 and not p.name.startswith(".")
+                and p.name != "config.yaml"
                 and p.suffix.lower() in SUPPORTED_EXTENSIONS
             )
         ),
@@ -41,7 +68,9 @@ def run_folder(
     )
 
     file_reports: list[dict[str, Any]] = []
-    results: list[dict[str, Any]] = []
+    all_bonds: list[tuple[str, TermSheet]] = []
+    quotes_by_id: dict[str, Quote] = {}
+
     total_rows_read = 0
     total_rows_accepted = 0
     total_rows_quarantined = 0
@@ -59,66 +88,62 @@ def run_folder(
         total_rows_quarantined += rep.rows_quarantined
 
         for ts in bundle.term_sheets:
+            all_bonds.append((rel, ts))
+        for q_row in bundle.quotes:
+            quotes_by_id[q_row.bond_id] = q_row
+
+    results: list[dict[str, Any]] = []
+    pricing_warnings: list[str] = []
+
+    for rel, ts in all_bonds:
+        qt = quotes_by_id.get(ts.bond_id)
+        try:
+            if qt is not None and qt.settlement_date is not None:
+                settle = qt.settlement_date
+            elif qt is not None and qt.trade_date is not None:
+                cal = CALENDAR_REGISTRY.get(ts.calendar)
+                settle = cal.advance_business_days(qt.trade_date, ts.settlement_days)
+            else:
+                settle = resolve_settlement_date(
+                    cli_valuation_date=valuation_date,
+                    config_valuation_date=cfg_val_date,
+                )
+
+            priced: PricingResult
+            if qt is not None and qt.yield_rate is not None:
+                priced = price_bond(ts, settle, ytm=qt.yield_rate)
+            elif qt is not None and qt.clean_price is not None:
+                priced = price_bond(ts, settle, clean_price=qt.clean_price)
+            elif qt is not None and qt.dirty_price is not None:
+                priced = price_bond(ts, settle, dirty_price=qt.dirty_price)
+            elif fallback_yield is not None:
+                priced = price_bond(ts, settle, ytm=fallback_yield)
+            else:
+                raise ValuationDateError(
+                    f"Bond {ts.bond_id} has no quote and no fallback yield configured"
+                )
+
             results.append(
                 {
                     "file": rel,
-                    "record_kind": rep.record_kind.value,
-                    "bond_id": ts.bond_id,
-                    "issue_date": ts.issue_date.isoformat(),
-                    "maturity_date": ts.maturity_date.isoformat(),
-                    "coupon_type": ts.coupon_type.value,
-                    "coupon_rate": ts.coupon_rate,
-                    "frequency": ts.frequency,
-                    "day_count": ts.day_count,
-                    "status": "ingested_phase2",
+                    "bond_id": priced.bond_id,
+                    "settlement_date": priced.settlement_date.isoformat(),
+                    "clean_price": round(priced.clean_price, 8),
+                    "dirty_price": round(priced.dirty_price, 8),
+                    "accrued_interest": round(priced.accrued_interest, 8),
+                    "ytm": round(priced.ytm, 10),
+                    "macaulay_duration": round(priced.macaulay_duration, 8),
+                    "modified_duration": round(priced.modified_duration, 8),
+                    "convexity": round(priced.convexity, 8),
+                    "dv01": round(priced.dv01, 8),
+                    "yield_elasticity": round(priced.yield_elasticity, 8),
+                    "quote_source": priced.quote_source,
+                    "backend": priced.backend_used,
+                    "status": "priced",
                 }
             )
-        if not bundle.term_sheets:
-            for qt in bundle.quotes:
-                results.append(
-                    {
-                        "file": rel,
-                        "record_kind": rep.record_kind.value,
-                        "bond_id": qt.bond_id,
-                        "issue_date": "",
-                        "maturity_date": "",
-                        "coupon_type": "",
-                        "coupon_rate": qt.yield_rate,
-                        "frequency": "",
-                        "day_count": "",
-                        "status": "ingested_quote_phase2",
-                    }
-                )
-            for cp in bundle.curve_points:
-                results.append(
-                    {
-                        "file": rel,
-                        "record_kind": rep.record_kind.value,
-                        "bond_id": f"{cp.curve_id}:{cp.tenor_years}",
-                        "issue_date": cp.as_of_date.isoformat(),
-                        "maturity_date": "",
-                        "coupon_type": "curve_point",
-                        "coupon_rate": cp.par_yield or cp.zero_rate or cp.discount_factor,
-                        "frequency": "",
-                        "day_count": "",
-                        "status": "ingested_curve_phase2",
-                    }
-                )
-            for bid in bundle.bids:
-                results.append(
-                    {
-                        "file": rel,
-                        "record_kind": rep.record_kind.value,
-                        "bond_id": f"{bid.issue_id}:{bid.investor_id}",
-                        "issue_date": "",
-                        "maturity_date": "",
-                        "coupon_type": "bid",
-                        "coupon_rate": bid.bid_yield or bid.bid_price,
-                        "frequency": "",
-                        "day_count": "",
-                        "status": "ingested_bid_phase2",
-                    }
-                )
+        except BondsmithError as exc:
+            pricing_warnings.append(f"{rel} ({ts.bond_id}): {exc}")
 
     results_bytes = canonical_json_bytes({"results": results})
     output_hash = sha256_hex(results_bytes)
@@ -131,6 +156,8 @@ def run_folder(
         "total_rows_read": total_rows_read,
         "total_rows_accepted": total_rows_accepted,
         "total_rows_quarantined": total_rows_quarantined,
+        "bonds_priced": len(results),
+        "pricing_warnings": pricing_warnings,
         "files": file_reports,
         "output_sha256": output_hash,
     }
@@ -141,14 +168,19 @@ def run_folder(
 
     fieldnames = [
         "file",
-        "record_kind",
         "bond_id",
-        "issue_date",
-        "maturity_date",
-        "coupon_type",
-        "coupon_rate",
-        "frequency",
-        "day_count",
+        "settlement_date",
+        "clean_price",
+        "dirty_price",
+        "accrued_interest",
+        "ytm",
+        "macaulay_duration",
+        "modified_duration",
+        "convexity",
+        "dv01",
+        "yield_elasticity",
+        "quote_source",
+        "backend",
         "status",
     ]
     with (out_dir / "results.csv").open("w", newline="", encoding="utf-8") as fh:

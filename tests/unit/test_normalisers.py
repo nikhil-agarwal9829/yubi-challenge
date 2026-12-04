@@ -136,10 +136,10 @@ def test_alias_table_and_fuzzy_suggestions() -> None:
         "issue": "issue_date",
     }
     assert res.ignored_fields == ["coupon_rat", "desk_tag"]
-    # Fuzzy suggestion offered for every ignored field without auto-applying
+    # Fuzzy suggestion offered only when score >= 75.0 without auto-applying
     assert res.suggested_mappings["coupon_rat"][0] == "coupon_rate"
-    assert "desk_tag" in res.suggested_mappings
-    assert res.suggested_mappings["desk_tag"][1] >= 0.0
+    assert res.suggested_mappings["coupon_rat"][1] >= 75.0
+    assert "desk_tag" not in res.suggested_mappings
     assert "coupon_rat" not in res.column_mapping
 
     # Unmapped near-miss 'issue_dt_custom' still gets suggested as issue_date

@@ -6,6 +6,7 @@ import math
 import re
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
+from decimal import Decimal, InvalidOperation
 from typing import Any, Literal
 
 _EXCEL_EPOCH = date(1899, 12, 30)
@@ -342,49 +343,72 @@ def normalise_header(raw: str) -> str:
     return cleaned
 
 
-def parse_number_with_meta(
+def parse_decimal_with_meta(
     value: Any,
     *,
     allow_decimal_comma: bool = True,
-) -> tuple[float | None, bool]:
-    """Parse number and return (value, used_decimal_comma)."""
+) -> tuple[Decimal | None, bool]:
+    """Parse numeric input to exact Decimal and return (decimal_value, used_decimal_comma)."""
     if is_blank(value):
         return None, False
     if isinstance(value, bool):
         raise ValueError(f"Expected number, got bool {value!r}")
-    if isinstance(value, (int, float)):
-        num = float(value)
-        if not math.isfinite(num):
+    if isinstance(value, Decimal):
+        if not value.is_finite():
             raise ValueError(f"Non-finite numeric value: {value!r}")
-        return num, False
+        return value, False
+    if isinstance(value, int):
+        return Decimal(value), False
+    if isinstance(value, float):
+        if not math.isfinite(value):
+            raise ValueError(f"Non-finite numeric value: {value!r}")
+        return Decimal(str(value)), False
 
     text = str(value).strip()
     text = _CURRENCY_PREFIX_RE.sub("", text).strip()
 
-    mult = 1.0
+    mult = Decimal("1")
     m_ind = _INDIAN_SUFFIX_RE.match(text)
     if m_ind:
         text = m_ind.group(1)
         unit = m_ind.group(2).lower()
-        mult = 1e7 if unit.startswith("c") else 1e5
+        mult = Decimal("10000000") if unit.startswith("c") else Decimal("100000")
 
     compact = text.replace(" ", "")
     if _DECIMAL_COMMA_RE.match(compact):
         if not allow_decimal_comma:
             raise ValueError(f"Ambiguous decimal-comma value {value!r} in thousands-grouped column")
-        num = float(compact.replace(",", ".")) * mult
-        if not math.isfinite(num):
+        try:
+            dec = Decimal(compact.replace(",", ".")) * mult
+        except InvalidOperation as exc:
+            raise ValueError(f"Invalid numeric value: {value!r}") from exc
+        if not dec.is_finite():
             raise ValueError(f"Non-finite numeric value: {value!r}")
-        return num, True
+        return dec, True
 
     compact_no_commas = compact.replace(",", "")
     try:
-        num = float(compact_no_commas) * mult
-    except ValueError as exc:
+        dec = Decimal(compact_no_commas) * mult
+    except InvalidOperation as exc:
         raise ValueError(f"Invalid numeric value: {value!r}") from exc
+    if not dec.is_finite():
+        raise ValueError(f"Non-finite numeric value: {value!r}")
+    return dec, False
+
+
+def parse_number_with_meta(
+    value: Any,
+    *,
+    allow_decimal_comma: bool = True,
+) -> tuple[float | None, bool]:
+    """Parse number and return (float_value, used_decimal_comma)."""
+    dec, used_dc = parse_decimal_with_meta(value, allow_decimal_comma=allow_decimal_comma)
+    if dec is None:
+        return None, False
+    num = float(dec)
     if not math.isfinite(num):
         raise ValueError(f"Non-finite numeric value: {value!r}")
-    return num, False
+    return num, used_dc
 
 
 def normalise_number(value: Any, *, allow_decimal_comma: bool = True) -> float | None:
@@ -400,7 +424,7 @@ def normalise_rate(
     column_unit: Literal["decimal", "percent", "bps"] | None = None,
     allow_decimal_comma: bool = True,
 ) -> tuple[float | None, str | None, bool]:
-    """Normalise rate strings ('8.25%', '825bp') and numbers into decimal rates.
+    """Normalise rate strings ('8.25%', '825bp') and numbers in Decimal before float conversion.
 
     Returns (stored_decimal_value, conversion_log_from_stored_value, used_decimal_comma).
     """
@@ -411,25 +435,25 @@ def normalise_rate(
         text = value.strip()
         m_pct = _RATE_PCT_RE.match(text)
         if m_pct:
-            raw_num, used_dc = parse_number_with_meta(
+            raw_dec, used_dc = parse_decimal_with_meta(
                 m_pct.group(1), allow_decimal_comma=allow_decimal_comma
             )
-            assert raw_num is not None
-            stored = raw_num / 100.0
+            assert raw_dec is not None
+            stored = float(raw_dec / Decimal("100"))
             dc_note = "; decimal-comma" if used_dc else ""
             return stored, f"{value!r} -> {stored:.10g} (% to decimal{dc_note})", used_dc
         m_bp = _RATE_BP_RE.match(text)
         if m_bp:
-            raw_num, used_dc = parse_number_with_meta(
+            raw_dec, used_dc = parse_decimal_with_meta(
                 m_bp.group(1), allow_decimal_comma=allow_decimal_comma
             )
-            assert raw_num is not None
-            stored = raw_num / 10_000.0
+            assert raw_dec is not None
+            stored = float(raw_dec / Decimal("10000"))
             dc_note = "; decimal-comma" if used_dc else ""
             return stored, f"{value!r} -> {stored:.10g} (bp to decimal{dc_note})", used_dc
 
-    num, used_dc = parse_number_with_meta(value, allow_decimal_comma=allow_decimal_comma)
-    if num is None:
+    dec, used_dc = parse_decimal_with_meta(value, allow_decimal_comma=allow_decimal_comma)
+    if dec is None:
         return None, None, False
 
     effective_unit: Literal["decimal", "percent", "bps"]
@@ -438,18 +462,18 @@ def normalise_rate(
     elif column_unit is not None:
         effective_unit = column_unit
     else:
-        effective_unit = "decimal" if abs(num) <= RATE_DECIMAL_THRESHOLD else "percent"
+        effective_unit = "decimal" if abs(dec) <= Decimal("0.30") else "percent"
 
     if effective_unit == "percent":
-        stored = num / 100.0
+        stored = float(dec / Decimal("100"))
         dc_note = "; decimal-comma" if used_dc else ""
         return stored, f"{value!r} -> {stored:.10g} (percent to decimal{dc_note})", used_dc
     if effective_unit == "bps":
-        stored = num / 10_000.0
+        stored = float(dec / Decimal("10000"))
         dc_note = "; decimal-comma" if used_dc else ""
         return stored, f"{value!r} -> {stored:.10g} (bps to decimal{dc_note})", used_dc
 
-    stored = num
+    stored = float(dec)
     if used_dc:
         return stored, f"{value!r} -> {stored:.10g} (decimal-comma as decimal)", True
     return stored, None, False
@@ -462,7 +486,7 @@ def normalise_spread_bps(
     column_unit: Literal["decimal", "percent", "bps"] | None = None,
     allow_decimal_comma: bool = True,
 ) -> tuple[float | None, str | None, bool]:
-    """Normalise spread strings/numbers into canonical basis points (bps).
+    """Normalise spread strings/numbers in Decimal into canonical basis points (bps).
 
     Returns (stored_bps_value, conversion_log_from_stored_value, used_decimal_comma).
     """
@@ -473,25 +497,25 @@ def normalise_spread_bps(
         text = value.strip()
         m_pct = _RATE_PCT_RE.match(text)
         if m_pct:
-            raw_num, used_dc = parse_number_with_meta(
+            raw_dec, used_dc = parse_decimal_with_meta(
                 m_pct.group(1), allow_decimal_comma=allow_decimal_comma
             )
-            assert raw_num is not None
-            stored = raw_num * 100.0
+            assert raw_dec is not None
+            stored = float(raw_dec * Decimal("100"))
             dc_note = "; decimal-comma" if used_dc else ""
             return stored, f"{value!r} -> {stored:.10g} (% to bps{dc_note})", used_dc
         m_bp = _RATE_BP_RE.match(text)
         if m_bp:
-            raw_num, used_dc = parse_number_with_meta(
+            raw_dec, used_dc = parse_decimal_with_meta(
                 m_bp.group(1), allow_decimal_comma=allow_decimal_comma
             )
-            assert raw_num is not None
-            stored = raw_num
+            assert raw_dec is not None
+            stored = float(raw_dec)
             dc_note = "; decimal-comma" if used_dc else ""
             return stored, f"{value!r} -> {stored:.10g} (explicit bps{dc_note})", used_dc
 
-    num, used_dc = parse_number_with_meta(value, allow_decimal_comma=allow_decimal_comma)
-    if num is None:
+    dec, used_dc = parse_decimal_with_meta(value, allow_decimal_comma=allow_decimal_comma)
+    if dec is None:
         return None, None, False
 
     effective_unit: Literal["decimal", "percent", "bps"]
@@ -500,18 +524,18 @@ def normalise_spread_bps(
     elif column_unit is not None:
         effective_unit = column_unit
     else:
-        effective_unit = "decimal" if abs(num) <= RATE_DECIMAL_THRESHOLD else "bps"
+        effective_unit = "decimal" if abs(dec) <= Decimal("0.30") else "bps"
 
     if effective_unit == "decimal":
-        stored = num * 10_000.0
+        stored = float(dec * Decimal("10000"))
         dc_note = "; decimal-comma" if used_dc else ""
         return stored, f"{value!r} -> {stored:.10g} (decimal to bps{dc_note})", used_dc
     if effective_unit == "percent":
-        stored = num * 100.0
+        stored = float(dec * Decimal("100"))
         dc_note = "; decimal-comma" if used_dc else ""
         return stored, f"{value!r} -> {stored:.10g} (percent to bps{dc_note})", used_dc
 
-    stored = num
+    stored = float(dec)
     if used_dc:
         return stored, f"{value!r} -> {stored:.10g} (decimal-comma as bps)", True
     return stored, None, False

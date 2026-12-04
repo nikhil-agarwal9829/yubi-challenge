@@ -10,6 +10,7 @@ from pathlib import Path
 from bondsmith.domain import CouponType, TermSheet
 from bondsmith.ingest import ingest_file
 from bondsmith.output import canonical_json_bytes, sha256_hex
+from bondsmith.pricing import price_bond, solve_ytm
 from bondsmith.runner import run_folder
 
 
@@ -54,6 +55,31 @@ def test_fresh_holdout_seed_determinism_and_invariants() -> None:
     }
     assert digests_forward == digests_shuffled
     assert len(digests_forward) == 50
+
+    # Phase 3 pricing & YTM round-trip invariants on unseen holdout seed universe
+    day_counts = [
+        "ACT/365F",
+        "ACT/360",
+        "30/360_US",
+        "30/360_US_SIA",
+        "30E/360",
+        "ACT/ACT_ICMA",
+        "ACT/ACT_ISDA",
+    ]
+    for idx, b in enumerate(bonds[:20]):
+        dcc = day_counts[idx % len(day_counts)]
+        b_conv = b.model_copy(update={"day_count": dcc})
+        settle = b_conv.issue_date + timedelta(days=90)
+        y_true = round(rng.uniform(0.01, 0.15), 6)
+        res = price_bond(b_conv, settle, ytm=y_true)
+        assert res.dirty_price > 0.0
+        assert res.accrued_interest >= 0.0
+        assert res.modified_duration >= 0.0
+        assert res.dv01 >= 0.0
+        solved = solve_ytm(b_conv, settle, clean_price=res.clean_price, tol=1e-12)
+        assert abs(solved.ytm - y_true) < 1e-9
+        res_hi = price_bond(b_conv, settle, ytm=y_true + 0.005)
+        assert res_hi.dirty_price < res.dirty_price
 
 
 def test_unseen_holdout_schema_folder_run(tmp_path: Path) -> None:

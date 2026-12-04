@@ -1,0 +1,7 @@
+bond_id,isin,issuer,preset,coupon_type,coupon_rate,issue_date,maturity_date,frequency,day_count,business_day_convention,calendar,face_value,clean_price,yield_rate
+IN0020230085,IN0020230085,Government of India,IN_GSEC,fixed,7.18%,2023-08-14,2033-08-14,2,30/360_US,Following,IN_NSE,100,,7.05%
+IN0020240019,IN0020240019,Government of India,IN_GSEC,fixed,7.10%,2024-04-08,2034-04-08,2,30/360_US,Following,IN_NSE,100,100.65,
+IN002026091D,IN002026091D,Reserve Bank of India,IN_TBILL,tbill_discount,0%,2026-09-17,2027-03-18,0,ACT/365F,Following,IN_NSE,100,,6.45%
+INE001A07SE1,INE001A07SE1,HDFC Bank Ltd,IN_CORP_SEBI,fixed,7.95%,2024-02-15,2029-02-15,1,ACT/ACT_ICMA,Following,IN_NSE,100,,
+US912828ZT04,US912828ZT04,US Treasury,US_TSY,fixed,4.25%,2024-05-15,2034-05-15,2,ACT/ACT_ICMA,Following,US_SIFMA,100,99.125,
+XS2024001001,XS2024001001,Euro Corporate Issuer,EUROBOND,fixed,3.75%,2024-06-01,2031-06-01,1,30E/360,ModifiedFollowing,WeekendsOnly,100,,

@@ -62,4 +62,65 @@ Record every real case where AI-generated code was wrong, as it happens. Do not 
 - **Root cause:** Row-wise unit heuristics break whenever a percent-quoted column contains values `<= 1.0` (e.g., `0.5%`, `0.9%`, `1.0%`) alongside values `> 1.0`.
 - **Fix:** Added streaming `O(1)`-memory `ColumnScanStats` pass in `pipeline.py` that infers the rate/yield/spread unit once per column (`decimal` iff all unsuffixed numeric values `<= 0.30`, else `percent`/`bps`; explicit `%`/`bp` suffixes override per cell; `--rate-unit` overrides column-wide), records `column_units` and evidence in `IngestionReport`, and warns when evidence is weak (`max in [0.20, 0.30]`).
 - **Regression test added:** `tests/ingest/test_ingestion_pipeline.py::test_column_level_rate_unit_inference_coupons_yields_spreads` and `tests/ingest/test_ingestion_pipeline.py::test_coupon_representation_invariance_across_units`
-- **Commit:** Fixed in the Phase 2 manual-review follow-up commit
+- **Commit:** `37887fd`
+
+---
+
+## Entry 6 — Combined `term_sheet+quote` ingestion quarantined unquoted bonds
+- **Date/time:** 2026-12-04 16:38 IST
+- **File / function:** `src/bondsmith/ingest/validator.py::validate_and_build_row`
+- **What the AI generated:** When `record_kind == TERM_SHEET_AND_QUOTE`, `validate_and_build_row` unconditionally called `Quote.model_validate(qt_data)` even when all quote fields (`clean_price`, `dirty_price`, `yield_rate`, `spread_bps`) were blank, quarantining the entire row including its valid `TermSheet`.
+- **How it was caught:** `tests/unit/test_conventions_and_pricing.py::test_decimal_oracle_agreement_and_cli_commands` ran `bondsmith run` on `data/sample/bonds_sample.csv` (6 bonds, 2 intentionally unquoted to test `config.yaml` fallback yield) and got `4` priced bonds instead of `6`.
+- **Root cause:** Treated blank quote cells in a combined term-sheet-and-quote file as invalid quote records instead of optional unquoted bonds.
+- **Fix:** Only construct a `Quote` in `TERM_SHEET_AND_QUOTE` mode when at least one quote value (`clean_price`, `dirty_price`, `yield_rate`, `spread_bps`) is present; pure `QUOTE` files still quarantine blank quote rows.
+- **Regression test added:** `tests/unit/test_conventions_and_pricing.py::test_decimal_oracle_agreement_and_cli_commands` (`bonds_sample.csv` 6-bond run)
+- **Commit:** Fixed during Phase 3 implementation before commit
+
+---
+
+## Entry 7 — Accrued interest & cash-flow filter used `accrual_end` instead of `payment_date` on holiday-shifted coupons
+- **Date/time:** 2026-12-04 16:40 IST
+- **File / function:** `src/bondsmith/pricing/scalar.py::compute_accrued_interest`, `extract_remaining_cashflows_and_times`, and `src/bondsmith/pricing/decimal_oracle.py`
+- **What the AI generated:** Period lookup checked `cf.accrual_start <= settlement_date < cf.accrual_end` and dropped coupons with `cf.accrual_end <= settlement_date`.
+- **How it was caught:** QuantLib parity test failed on `QL-0017` (`30/360_US_SIA`, `freq=4`, `Following`, `clean_err=0.0004569`) where the unadjusted coupon date `2025-04-13` (Sunday) rolled to `payment_date = 2025-04-14` (Monday) and `settlement_date = 2025-04-13`.
+- **Root cause:** Confused unadjusted accrual end date with adjusted cash payment date: under `Following`, a buyer settling on the unadjusted holiday coupon date still receives the rolled Monday payment and owes full accrued interest (`2.4325`), whereas under `Preceding` (`payment_date = 2025-04-11`) the coupon was already paid (`accrued = 0.0`).
+- **Fix:** Selected the first cash flow with `cf.payment_date > settlement_date` in `compute_accrued_interest` and `decimal_price_from_yield` (clamping `acc_end_eff = min(settlement_date, cf.accrual_end)`), and retained all remaining coupons with `cf.payment_date > settlement_date`.
+- **Regression test added:** `tests/edge/test_bond_edge_cases.py::test_holiday_rolled_coupon_settlement_accrued` and `tests/parity/test_quantlib_parity.py`
+- **Commit:** Fixed during Phase 3 implementation before commit
+
+---
+
+## Entry 8 — YTM Brent fallback overflowed `float64` at `-0.99 * f` on long-dated monthly bonds
+- **Date/time:** 2026-12-04 16:43 IST
+- **File / function:** `src/bondsmith/pricing/ytm.py::solve_ytm_from_times`
+- **What the AI generated:** Unsafeguarded Newton broke to Brent at fixed `lo = -0.99 * eff_freq` (`base = 0.01`); on a long-dated monthly bond (`eff_freq = 12`, `t ~ 25y`), `0.01 ** (-300)` exceeded IEEE 754 `float64` max (`~1.8e308`), raising `OverflowError`.
+- **How it was caught:** QuantLib parity test `tests/parity/test_quantlib_parity.py::test_quantlib_parity_seeded_universe` raised `OverflowError: (34, 'Result too large')`.
+- **Root cause:** Naive Newton overshot the negative-yield boundary on a steep long-duration bond, and Brent evaluated a fixed `-0.99 * f` bracket endpoint without checking `f * t * log(1 + y/f) <= 700`.
+- **Fix:** Added safeguarded Newton (tracking monotone bracket `[lo, hi]` with bisection fallback when Newton steps outside) and computed an overflow-safe lower bound `lo_hard` with progressive bracket expansion via `math.exp(-eff_freq * t * math.log(base))`.
+- **Regression test added:** `tests/parity/test_quantlib_parity.py::test_quantlib_parity_seeded_universe`
+- **Commit:** Fixed during Phase 3 implementation before commit
+
+---
+
+## Entry 9 — First-period discounting on day-31 settlement violated `30/360` period additivity
+- **Date/time:** 2026-12-04 16:45 IST
+- **File / function:** `src/bondsmith/pricing/scalar.py::extract_remaining_cashflows_and_times` and `src/bondsmith/pricing/decimal_oracle.py`
+- **What the AI generated:** Computed first-period remaining time directly as `DCF(settlement_date, payment_date)` for all conventions; on `30/360_US` with `settlement_date = 2047-12-31` and `payment_date = 2048-03-15`, `DCF(Dec 31, Mar 15) = 75/360` even though `DCF(Dec 15, Dec 31) = 16/360` (`16 + 75 = 91 != 90`).
+- **How it was caught:** QuantLib parity test failed on `QL-0044` (`30/360_US`, `freq=4`, `clean_err=0.024598`, ~1 day of interest).
+- **Root cause:** `30/360` is non-additive across day 31; QuantLib's `CashFlows::npv` / street-convention `w` defines remaining first-period time as `DCF(accrual_start, payment_date) - DCF(accrual_start, settlement_date)` (`90/360 - 16/360 = 74/360`), preserving `accrued_fraction + remaining_fraction == 1` of the coupon period.
+- **Fix:** For the first unpaid coupon when `cf.accrual_start < settlement_date`, compute `dt = DCF(cf.accrual_start, cf.payment_date) - DCF(cf.accrual_start, min(settlement_date, cf.accrual_end))`.
+- **Regression test added:** `tests/edge/test_bond_edge_cases.py::test_thirty_360_day31_settlement_period_additivity` and `tests/parity/test_quantlib_parity.py`
+- **Commit:** Fixed during Phase 3 implementation before commit
+
+
+---
+
+## Entry 10 — Holiday-shifted coupon discounting and signed `30/360` reversal in Decimal oracle
+- **Date/time:** 2026-12-04 17:05 IST
+- **File / function:** `src/bondsmith/pricing/scalar.py::extract_remaining_cashflows_and_times` and `src/bondsmith/pricing/decimal_oracle.py::_decimal_dcf`
+- **What the AI generated:** Applied the `DCF(accrual_start, payment_date) - DCF(accrual_start, prev_d)` rule only to the first period while clamping `prev_d` to `cf.accrual_end`, and negated `_decimal_dcf` whenever `start > end` even for `30/360` conventions.
+- **How it was caught:** QuantLib parity testing exposed three failures across 2,000 seeded bonds: `QL-0094` (where `Following`/`ModifiedFollowing` shifted a Sunday `Feb 28` coupon to `Feb 29 > next accrual_start`), `QL-0381` (where settlement fell between `accrual_end = Saturday` and `payment_date = Monday`), and `QL-0807` (where `Preceding` shifted `1st`-of-month payment to the `31st` of the prior month).
+- **Root cause:** QuantLib's `CashFlows::npv` evaluates every `Coupon`'s time increment relative to its unadjusted `accrual_start` via `DCF(accrual_start, payment_date) - DCF(accrual_start, prev_d)` without clamping `prev_d` to `accrual_end` (only `accrued_interest` stops accruing at `accrual_end`), and `Thirty360` applies its day-31 rules directly on `(start, end)` rather than negating `day_count(end, start)`.
+- **Fix:** Removed the first-period-only and `min(prev_d, cf.accrual_end)` restrictions on PV discounting in both `scalar.py` and `decimal_oracle.py`, and moved the `30/360` branch ahead of `if start > end:` in `_decimal_dcf`.
+- **Regression test added:** `tests/edge/test_bond_edge_cases.py::test_holiday_shifted_discounting_and_decimal_parity` and `tests/parity/test_quantlib_parity.py::test_quantlib_parity_seeded_universe` (all 2,000 bonds passing in `full` profile)
+- **Commit:** Fixed during Phase 3 implementation before commit

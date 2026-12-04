@@ -100,7 +100,9 @@ def map_headers(raw_headers: Iterable[str]) -> HeaderMappingResult:
 
         ignored_fields.append(raw_header)
         query = norm if norm else raw_header.strip().lower()
-        suggested_mappings[raw_header] = _suggest_canonical(query, lookup, canonical_choices)
+        suggested_field, score = _suggest_canonical(query, lookup, canonical_choices)
+        if score >= 75.0:
+            suggested_mappings[raw_header] = (suggested_field, score)
 
     return HeaderMappingResult(
         column_mapping=column_mapping,

@@ -396,19 +396,38 @@ def test_column_level_rate_unit_inference_coupons_yields_spreads(tmp_path: Path)
 
 
 def test_every_ignored_column_gets_suggestion(tmp_path: Path) -> None:
-    """Every ignored header receives a best suggestion and score in IngestionReport."""
+    """Near-miss ignored headers (>=75 score) get suggestions; unrelated noise is omitted."""
     p = tmp_path / "suggestions.csv"
     p.write_text(
-        "bond_id,coupon_rate,issue,maturity_date,completely_unrelated_xyz\n"
-        "S1,7.0%,2024-01-01,2034-01-01,foo\n",
+        "bond_id,coupon_rate,issue,maturity_date,issue_dt_custom,Random Junk\n"
+        "S1,7.0%,2024-01-01,2034-01-01,2024-01-01,foo\n",
         encoding="utf-8",
     )
     bundle = ingest_file(p)
     assert bundle.report.column_mapping["issue"] == "issue_date"
-    assert bundle.report.ignored_fields == ["completely_unrelated_xyz"]
-    assert "completely_unrelated_xyz" in bundle.report.suggested_mappings
-    field_name, score = bundle.report.suggested_mappings["completely_unrelated_xyz"]
-    assert isinstance(field_name, str) and score >= 0.0
+    assert bundle.report.ignored_fields == ["issue_dt_custom", "Random Junk"]
+    assert bundle.report.suggested_mappings["issue_dt_custom"][0] == "issue_date"
+    assert bundle.report.suggested_mappings["issue_dt_custom"][1] >= 75.0
+    assert "Random Junk" not in bundle.report.suggested_mappings
+
+
+def test_decimal_exactness_no_float_scaling_artifacts(tmp_path: Path) -> None:
+    """Scaling '0.9' percent or '0.9%' via Decimal yields exact 0.009 without float noise."""
+    from decimal import Decimal
+
+    p = tmp_path / "exact.csv"
+    p.write_text(
+        "bond_id,coupon_rate,issue_date,maturity_date\n"
+        "E1,1.5,2024-01-01,2034-01-01\n"
+        "E2,0.9,2024-01-01,2034-01-01\n"
+        "E3,0.9%,2024-01-01,2034-01-01\n",
+        encoding="utf-8",
+    )
+    bundle = ingest_file(p)
+    expected_009 = float(Decimal("0.009"))
+    assert bundle.term_sheets[1].coupon_rate == expected_009
+    assert bundle.term_sheets[2].coupon_rate == expected_009
+    assert repr(bundle.term_sheets[1].coupon_rate) == "0.009"
 
 
 @given(c=st.integers(min_value=0, max_value=30000).map(lambda k: k / 100000.0))

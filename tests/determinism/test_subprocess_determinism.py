@@ -1,0 +1,46 @@
+"""Two-process determinism proof on the full data/sample portfolio."""
+
+from __future__ import annotations
+
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+
+def test_two_separate_processes_produce_bit_identical_outputs(tmp_path: Path) -> None:
+    """Two separate subprocesses with different PYTHONHASHSEEDs produce identical output bytes."""
+    repo_root = Path(__file__).resolve().parents[2]
+    sample_dir = repo_root / "data" / "sample"
+    out_a = tmp_path / "proc_a"
+    out_b = tmp_path / "proc_b"
+
+    script = (
+        "from pathlib import Path; "
+        "import sys; "
+        "from bondsmith.runner import run_folder; "
+        "run_folder(Path(sys.argv[1]), Path(sys.argv[2]))"
+    )
+
+    for idx, (out_dir, hash_seed) in enumerate(((out_a, "1"), (out_b, "987654321"))):
+        env = dict(os.environ)
+        env["PYTHONHASHSEED"] = hash_seed
+        src_path = str(repo_root / "src")
+        env["PYTHONPATH"] = (
+            f"{src_path}{os.pathsep}{env['PYTHONPATH']}" if env.get("PYTHONPATH") else src_path
+        )
+        proc = subprocess.run(
+            [sys.executable, "-c", script, str(sample_dir), str(out_dir)],
+            env=env,
+            cwd=str(repo_root),
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        assert proc.returncode == 0, f"Subprocess {idx} failed: {proc.stderr}"
+
+    for fname in ("output_hash.txt", "results.json", "results.csv", "demand.json", "scenario.json"):
+        bytes_a = (out_a / fname).read_bytes()
+        bytes_b = (out_b / fname).read_bytes()
+        assert bytes_a == bytes_b, f"Artifact {fname} differed across independent processes!"
+        assert b"\r\n" not in bytes_a

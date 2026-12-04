@@ -6,6 +6,7 @@ import calendar
 from datetime import date
 from decimal import Decimal, localcontext
 
+from bondsmith.conventions.day_count import add_months
 from bondsmith.domain.enums import CouponType
 from bondsmith.domain.models import CashFlow, TermSheet
 from bondsmith.schedule import generate_schedule
@@ -73,13 +74,33 @@ def _decimal_dcf(
             denom = Decimal("366") if calendar.isleap(anchor.year) else Decimal("365")
         return Decimal((end - start).days) / denom
 
-    # ACT/ACT_ICMA single-period or reference-period fraction
+    # ACT/ACT_ICMA single-period or notional-period splitting (matching ActualActualICMA)
+    eff_freq = freq if freq > 0 else 1
+    months = 12 // eff_freq
     r_s = ref_start if ref_start is not None else start
-    r_e = ref_end if ref_end is not None else end
-    ref_days = (r_e - r_s).days
-    if ref_days <= 0:
-        return Decimal("0")
-    return Decimal((end - start).days) / (Decimal(freq if freq > 0 else 1) * Decimal(ref_days))
+    r_e = ref_end if ref_end is not None else add_months(r_s, months)
+    if r_e <= r_s:
+        r_e = add_months(r_s, months)
+
+    if start >= r_s and end <= r_e:
+        ref_days = (r_e - r_s).days
+        return Decimal((end - start).days) / (Decimal(eff_freq) * Decimal(ref_days))
+
+    total = Decimal("0")
+    cur_rs, cur_re = r_s, r_e
+    while cur_rs > start:
+        cur_re = cur_rs
+        cur_rs = add_months(cur_re, -months)
+
+    while cur_rs < end:
+        sub_s = start if start > cur_rs else cur_rs
+        sub_e = end if end < cur_re else cur_re
+        if sub_e > sub_s:
+            ref_days = (cur_re - cur_rs).days
+            total += Decimal((sub_e - sub_s).days) / (Decimal(eff_freq) * Decimal(ref_days))
+        cur_rs = cur_re
+        cur_re = add_months(cur_rs, months)
+    return total
 
 
 def decimal_price_from_yield(

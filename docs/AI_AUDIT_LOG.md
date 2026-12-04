@@ -185,4 +185,17 @@ Record every real case where AI-generated code was wrong, as it happens. Do not 
   2. Replaced log-log OLS with Gaussian local-linear smoother + antitonic PAVA projection + Fritsch-Carlson monotone PCHIP spline evaluated as `(dQ/dP)*(P/Q)` at `clearing_price` (exact on linear demand `Q = a - bP`).
   3. Emitted `GOI_2036_730` (`2026-12-04 -> 2036-12-04`, `7.30%`, `IN_GSEC`) in `data/sample/term_sheets/01_in_gsec_10y.yaml`, removed silent cross-bond fallback in `runner.py`, and surfaced `DemandResult.warnings` into `pricing_warnings` and CLI output.
 - **Regression test added:** `tests/demand/test_demand.py::test_linear_demand_exact_arc_and_point_elasticity`, `test_sample_bidbook_elasticity_benchmarks_and_dispersion`, `test_bid_splitting_invariance_and_fallback_warning`
-- **Commit:** Fixed in Phase 5 review fix commit on `main`
+- **Commit:** Fixed in Phase 5 review fix commit on `main` (`1eaf1d2`)
+
+
+---
+
+## Entry 15 — Decimal oracle `ACT/ACT_ICMA` lacked notional sub-period splitting on holiday-shifted payments
+- **Date/time:** 2026-12-04 22:30 IST
+- **File / function:** `src/bondsmith/pricing/decimal_oracle.py::_decimal_dcf`
+- **What the AI generated:** For `ACT/ACT_ICMA`, `_decimal_dcf` divided `(end - start).days` linearly by `freq * (ref_end - ref_start).days` without splitting into `12/freq`-month notional sub-periods when `end > ref_end` (holiday-shifted payment dates under `Following`) or when `ref_end is None` (zero-coupon `ACT/ACT_ICMA`).
+- **How it was caught:** Caught by `tests/metamorphic/test_pricing_metamorphic.py::test_float64_vs_decimal_oracle_500_random_bonds` on bond `DEC_005` (`ACT/ACT_ICMA` with `Following`), where `|float64 - Decimal| = 3.68e-6 > 1e-9`.
+- **Root cause:** `_decimal_dcf` simplified multi-period / boundary-crossing `ACT/ACT_ICMA` intervals instead of mirroring `ActualActualICMA` notional-period splitting (`add_months(..., 12 // eff_freq)`).
+- **Fix:** Updated `_decimal_dcf` for `ACT/ACT_ICMA` to split multi-period and holiday-extended intervals across `12/freq`-month notional periods matching `ActualActualICMA`.
+- **Regression test added:** `tests/metamorphic/test_pricing_metamorphic.py::test_float64_vs_decimal_oracle_500_random_bonds` (500 random bonds across all 8 day counts within `< 1e-9`)
+- **Commit:** Fixed in Phase 6 commit on `main`

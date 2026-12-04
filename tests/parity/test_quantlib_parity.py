@@ -368,4 +368,5 @@ def test_quantlib_parity_seeded_universe() -> None:
         },
     }
     if PARITY_REPORT_PATH.parent.is_dir() and os.access(PARITY_REPORT_PATH.parent, os.W_OK):
-        PARITY_REPORT_PATH.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
+        with PARITY_REPORT_PATH.open("w", encoding="utf-8", newline="\n") as fh:
+            fh.write(json.dumps(report, indent=2) + "\n")

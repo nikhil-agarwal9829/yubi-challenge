@@ -156,3 +156,35 @@ def test_par_bond_on_coupon_date_and_zero_coupon_duration() -> None:
     z_res = price_bond(zcb, settle, ytm=0.068)
     expected_ttm = (zcb.maturity_date - settle).days / 365.0
     assert z_res.macaulay_duration == pytest.approx(expected_ttm, abs=1e-12)
+
+
+def test_pull_to_par_monotonic_convergence() -> None:
+    """As settlement approaches maturity on coupon dates, clean price converges to par."""
+    for cpn, ytm in ((0.05, 0.08), (0.09, 0.06)):  # discount & premium
+        bond = TermSheet(
+            bond_id=f"PTP_{cpn:.2f}_{ytm:.2f}",
+            face_value=100.0,
+            issue_date=date(2024, 1, 15),
+            maturity_date=date(2030, 1, 15),
+            coupon_rate=cpn,
+            frequency=2,
+            day_count="30/360_US",
+            business_day_convention="Unadjusted",
+        )
+        # Step along successive coupon dates from 2025-01-15 to 2029-07-15
+        coupon_dates = [
+            date(2025, 1, 15),
+            date(2026, 1, 15),
+            date(2027, 1, 15),
+            date(2028, 1, 15),
+            date(2029, 1, 15),
+            date(2029, 7, 15),
+        ]
+        dist_from_par = [
+            abs(price_bond(bond, s, ytm=ytm).clean_price - 100.0) for s in coupon_dates
+        ]
+        for i in range(len(dist_from_par) - 1):
+            assert dist_from_par[i] > dist_from_par[i + 1]
+        # 1 day before maturity, clean price is close to 100
+        near_mat = price_bond(bond, date(2030, 1, 14), ytm=ytm).clean_price
+        assert abs(near_mat - 100.0) < 0.05

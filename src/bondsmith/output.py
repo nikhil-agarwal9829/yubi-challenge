@@ -22,4 +22,4 @@ def sha256_hex(data: bytes) -> str:
 def write_lf_text(path: Path, content: str, *, encoding: str = "utf-8") -> None:
     """Write text strictly with LF newlines on every platform."""
     with path.open("w", encoding=encoding, newline="\n") as fh:
-        fh.write(content)
+        fh.write(content.replace("\r\n", "\n"))

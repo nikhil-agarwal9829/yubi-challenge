@@ -1,0 +1,20 @@
+{
+  "bond_id": "SAMPLE_ZERO_2035",
+  "isin": "INE002Z01018",
+  "name": "Infra Zero 2035",
+  "issuer": "REC Limited",
+  "rating": "AAA",
+  "currency": "INR",
+  "market": "IN",
+  "instrument_type": "zero_coupon",
+  "face_value": 100.0,
+  "issue_date": "2024-02-29",
+  "maturity_date": "2035-02-28",
+  "coupon_type": "zero",
+  "coupon_rate": 0.0,
+  "frequency": 0,
+  "day_count": "ACT/365F",
+  "business_day_convention": "ModifiedFollowing",
+  "calendar": "IN_NSE",
+  "end_of_month": true
+}

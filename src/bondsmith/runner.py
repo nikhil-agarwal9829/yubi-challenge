@@ -19,6 +19,7 @@ from bondsmith.pricing import price_bond
 from bondsmith.version import APP_NAME, __version__
 
 SUPPORTED_EXTENSIONS = {".csv", ".tsv", ".json", ".jsonl", ".yaml", ".yml", ".xlsx"}
+IGNORED_METADATA_FILES = {"config.yaml", "manifest.json", "chaos_manifest.json"}
 
 
 def _load_sample_config(input_dir: Path) -> tuple[date | None, float | None]:
@@ -60,7 +61,7 @@ def run_folder(
             if (
                 p.is_file()
                 and not p.name.startswith(".")
-                and p.name != "config.yaml"
+                and p.name not in IGNORED_METADATA_FILES
                 and p.suffix.lower() in SUPPORTED_EXTENSIONS
             )
         ),

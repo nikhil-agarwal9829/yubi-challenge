@@ -1,0 +1,31 @@
+{
+  "bond_id": "SAMPLE_EURO_STEPUP",
+  "isin": "XS2900001234",
+  "name": "Euro Corp Step-Up 2032",
+  "issuer": "Euro Infra SA",
+  "rating": "AA",
+  "currency": "EUR",
+  "market": "EU",
+  "instrument_type": "step_up",
+  "preset": "EUROBOND",
+  "face_value": 100.0,
+  "issue_date": "2025-06-30",
+  "maturity_date": "2032-06-30",
+  "coupon_type": "step_up",
+  "coupon_rate": 0.038,
+  "coupon_steps": [
+    {
+      "effective_date": "2025-06-30",
+      "rate": 0.038
+    },
+    {
+      "effective_date": "2028-06-30",
+      "rate": 0.045
+    }
+  ],
+  "frequency": 1,
+  "day_count": "30E/360",
+  "business_day_convention": "ModifiedFollowing",
+  "calendar": "WeekendsOnly",
+  "end_of_month": true
+}

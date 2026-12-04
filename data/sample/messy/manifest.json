@@ -1,0 +1,63 @@
+{
+  "valid_count": 30,
+  "valid_bond_ids": [
+    "BOND-00000",
+    "BOND-00001",
+    "BOND-00002",
+    "BOND-00003",
+    "BOND-00004",
+    "BOND-00005",
+    "BOND-00006",
+    "BOND-00007",
+    "BOND-00008",
+    "BOND-00009",
+    "BOND-00010",
+    "BOND-00011",
+    "BOND-00012",
+    "BOND-00013",
+    "BOND-00014",
+    "BOND-00015",
+    "BOND-00016",
+    "BOND-00017",
+    "BOND-00018",
+    "BOND-00019",
+    "BOND-00020",
+    "BOND-00021",
+    "BOND-00022",
+    "BOND-00023",
+    "BOND-00024",
+    "BOND-00025",
+    "BOND-00026",
+    "BOND-00027",
+    "BOND-00028",
+    "BOND-00029"
+  ],
+  "invalid_count": 3,
+  "invalid_rows": [
+    {
+      "bond_id": "CHAOS_BAD_MISSING_CPN",
+      "expected_reason_substr": "missing coupon_rate"
+    },
+    {
+      "bond_id": "CHAOS_BAD_CPN_OOB",
+      "expected_reason_substr": "coupon_rate out of bounds"
+    },
+    {
+      "bond_id": "CHAOS_BAD_DATES",
+      "expected_reason_substr": "maturity_date"
+    }
+  ],
+  "ignored_columns": [
+    "desk_owner",
+    "internal_blotter_ref"
+  ],
+  "files": {
+    "csv_bom": "bonds_chaos.csv",
+    "csv_semicolon": "bonds_chaos_semi.csv",
+    "tsv": "bonds_chaos.tsv",
+    "json_envelope": "bonds_chaos.json",
+    "jsonl": "bonds_chaos.jsonl",
+    "yaml": "bonds_chaos.yaml",
+    "xlsx": "bonds_chaos.xlsx"
+  }
+}

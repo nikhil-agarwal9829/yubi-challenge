@@ -1,0 +1,20 @@
+{
+  "bond_id": "SAMPLE_US_TSY_5Y",
+  "isin": "US91282CJV46",
+  "name": "UST 4.25% Nov 2031",
+  "issuer": "US Treasury",
+  "rating": "AAA",
+  "currency": "USD",
+  "market": "US",
+  "instrument_type": "gsec",
+  "preset": "US_TSY",
+  "face_value": 100.0,
+  "issue_date": "2026-11-15",
+  "maturity_date": "2031-11-15",
+  "coupon_type": "fixed",
+  "coupon_rate": 0.0425,
+  "frequency": 2,
+  "day_count": "ACT/ACT_ICMA",
+  "business_day_convention": "Following",
+  "calendar": "US_SIFMA"
+}

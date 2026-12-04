@@ -1,0 +1,18 @@
+bond_id: SAMPLE_IN_TBILL_182D
+isin: IN0020260029
+name: 182D GOI T-Bill Mar 2027
+issuer: Government of India
+rating: SOV
+currency: INR
+market: IN
+instrument_type: tbill
+preset: IN_TBILL
+face_value: 100.0
+issue_date: '2026-09-18'
+maturity_date: '2027-03-19'
+coupon_type: tbill_discount
+coupon_rate: 0.0
+frequency: 0
+day_count: ACT/365F
+business_day_convention: Preceding
+calendar: IN_NSE

@@ -312,16 +312,18 @@ def simulate(
     n: Annotated[int, typer.Option("--n", min=1, help="Number of bonds to simulate.")] = 1000,
     seed: Annotated[int, typer.Option("--seed", help="Deterministic random seed.")] = 42,
     out: Annotated[Path, typer.Option("--out", help="Output directory.")] = Path("data/sample"),
+    chaos: Annotated[
+        bool,
+        typer.Option("--chaos/--no-chaos", help="Emit messy chaos files in all 6 formats."),
+    ] = True,
 ) -> None:
-    """Placeholder sample-data verification/generation hook (implemented in Phase 4)."""
-    out.mkdir(parents=True, exist_ok=True)
-    manifest = {"status": "placeholder", "phase": 3, "n": n, "seed": seed}
-    manifest_bytes = canonical_json_bytes(manifest)
-    manifest_path = out / "manifest_phase1.json"
-    manifest_path.write_bytes(manifest_bytes)
-    digest_prefix = sha256_hex(manifest_bytes)[:12]
+    """Generate deterministic synthetic market data, curves, quotes, bidbook, and chaos files."""
+    from bondsmith.sim import simulate_universe
+
+    bundle = simulate_universe(n=n, seed=seed, out_dir=out, include_chaos=chaos)
     console.print(
-        f"[green]Prepared sample workspace[/green] {manifest_path} (sha256={digest_prefix})"
+        f"[green]Simulated[/green] {len(bundle.bonds)} bonds, {len(bundle.quotes)} quotes, "
+        f"{len(bundle.written_files)} files -> {out}"
     )
 
 

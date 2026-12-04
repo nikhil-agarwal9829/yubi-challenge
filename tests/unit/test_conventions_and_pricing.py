@@ -246,9 +246,9 @@ def test_decimal_oracle_agreement_and_cli_commands(tmp_path: Path) -> None:
     r3 = runner.invoke(app, ["cashflows", str(csv_file), "--settle", "2026-12-04"])
     assert r3.exit_code == 0
 
-    # Sample run prices all 6 bonds in data/sample/bonds_sample.csv
+    # Sample run prices the simulated universe, hand-readable term sheets, and valid chaos rows
     sample_out = tmp_path / "sample_out"
     r4 = runner.invoke(app, ["run", "--skip-tests", "--out", str(sample_out)])
     assert r4.exit_code == 0
     sample_res = json.loads((sample_out / "results.json").read_text(encoding="utf-8"))
-    assert len(sample_res["results"]) == 6
+    assert len(sample_res["results"]) >= 1006

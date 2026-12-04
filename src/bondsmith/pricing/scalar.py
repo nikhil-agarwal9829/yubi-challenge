@@ -7,7 +7,7 @@ from datetime import date
 from bondsmith.conventions import DAY_COUNT_REGISTRY
 from bondsmith.domain.enums import CouponType
 from bondsmith.domain.errors import ValidationError
-from bondsmith.domain.models import CashFlow, PricingResult, TermSheet
+from bondsmith.domain.models import CashFlow, Curve, PricingResult, TermSheet
 from bondsmith.pricing.tbill import price_tbill
 from bondsmith.schedule import generate_schedule
 
@@ -203,10 +203,17 @@ def price_bond(
     ytm: float | None = None,
     clean_price: float | None = None,
     dirty_price: float | None = None,
+    curve: Curve | None = None,
+    spread_bps: float = 0.0,
 ) -> PricingResult:
-    """Full scalar pricing and risk computation from yield, clean_price, or dirty_price."""
+    """Full scalar pricing and risk computation from yield, clean_price, dirty_price, or curve."""
     from bondsmith.pricing.risk import compute_risk_from_times
     from bondsmith.pricing.ytm import solve_ytm_from_times
+
+    if curve is not None and ytm is None and clean_price is None and dirty_price is None:
+        from bondsmith.curves.zspread import price_off_curve
+
+        return price_off_curve(bond, settlement_date, curve, spread_bps=spread_bps)
 
     if bond.coupon_type == CouponType.TBILL_DISCOUNT:
         mkt_p = clean_price if clean_price is not None else dirty_price

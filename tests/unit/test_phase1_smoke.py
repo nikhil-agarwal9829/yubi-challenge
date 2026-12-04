@@ -69,7 +69,11 @@ def test_cli_subcommands_smoke(tmp_path: Path) -> None:
 
     sim_res = runner.invoke(app, ["simulate", "--n", "10", "--seed", "7", "--out", str(tmp_path)])
     assert sim_res.exit_code == 0
-    assert (tmp_path / "manifest_phase1.json").exists()
+    assert (tmp_path / "universe_1k.csv").exists()
+    assert (tmp_path / "quotes.csv").exists()
+    assert (tmp_path / "curve_par.csv").exists()
+    assert (tmp_path / "bidbook.csv").exists()
+    assert (tmp_path / "messy" / "manifest.json").exists()
 
     demo_res = runner.invoke(app, ["demo", "--data-dir", str(tmp_path)])
     assert demo_res.exit_code == 0

@@ -1,0 +1,18 @@
+bond_id: SAMPLE_IN_CORP_AAA
+isin: INE001A08991
+name: NABARD 7.85% 2031
+issuer: NABARD
+rating: AAA
+currency: INR
+market: IN
+instrument_type: corp_bond
+preset: IN_CORP_SEBI
+face_value: 100.0
+issue_date: '2025-11-20'
+maturity_date: '2031-11-20'
+coupon_type: fixed
+coupon_rate: 0.0785
+frequency: 1
+day_count: ACT/ACT_ICMA
+business_day_convention: Following
+calendar: IN_NSE

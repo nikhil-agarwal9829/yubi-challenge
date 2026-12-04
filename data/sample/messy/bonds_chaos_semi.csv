@@ -1,0 +1,34 @@
+Cpn;Mat_Dt;Security_ID;desk_owner;Basis;Pay_Freq;Iss_Dt;Par_Value;Coupon_Type;BDC;Holiday_Cal;CCY;EOM;Crisil_Rating;Obligor;ISIN_Code;Asset_Class;Market_Preset;first_coupon_date;penultimate_coupon_date;redemption_value;coupon_steps;amortisation_schedule;internal_blotter_ref
+7.13;04-Dec-2028;BOND-00000;DESK_0;30/360_US;semi-annual;29-Feb-2024;100.0;fixed;Following;IN_NSE;INR;true;SOV;Government of India;IN0000000000;gsec;IN_GSEC;;;100.0;;;BLT-1000
+0.0;04-May-2031;BOND-00001;DESK_1;30/360_US;Zero;04-May-2024;100.0;zero;Following;IN_NSE;INR;false;SOV;Government of India;IN0000000000;zero_coupon;IN_GSEC;;;100.0;;;BLT-1001
+10.35;04-Jun-2029;BOND-00002;DESK_2;30/360_US;semi-annual;04-Jun-2026;100.0;step_up;Following;IN_NSE;INR;false;SOV;Government of India;IN0000000000;step_up;IN_GSEC;;;100.0;"[{""effective_date"": ""2026-06-04"", ""rate"": 0.1035}, {""effective_date"": ""2027-06-04"", ""rate"": 0.1135}]";;BLT-1002
+5.27;04-Aug-2039;BOND-00003;DESK_3;ACT/365L;quarterly;04-Aug-2024;100.0;amortising;Following;IN_NSE;INR;false;AA-;NABARD;IN0000000000;amortising;IN_CORP_SEBI;;;100.0;;"[{""date"": ""2031-08-04"", ""principal_pct"": 0.5}, {""date"": ""2039-08-04"", ""principal_pct"": 0.5}]";BLT-1003
+6.72;04-Jun-2044;BOND-00004;DESK_0;ACT/ACT_ICMA;semi-annual;04-Jun-2024;100.0;fixed;Following;IN_NSE;INR;false;A+;HDFC Bank;IN0000000000;corp_bond;IN_CORP_SEBI;;;102.0;;;BLT-1004
+9.44;31-Mar-2027;BOND-00005;DESK_1;ACT/ACT_ICMA;quarterly;31-Mar-2024;100.0;fixed;Following;IN_NSE;INR;true;A;NTPC Ltd;IN0000000000;corp_bond;IN_CORP_SEBI;;;100.0;;;BLT-1005
+0.0;28-Feb-2027;BOND-00006;DESK_2;ACT/365F;Zero;30-Aug-2026;100.0;tbill_discount;Preceding;IN_NSE;INR;false;SOV;Government of India;IN0020260006;tbill;IN_TBILL;;;100.0;;;BLT-1006
+7.83;04-Jul-2032;BOND-00007;DESK_3;ACT/ACT_ICMA;semi-annual;04-Jul-2025;100.0;fixed;Following;US_SIFMA;USD;false;AAA;US Treasury;US0000000000;gsec;US_TSY;;;100.0;;;BLT-1007
+9.47;04-Apr-2027;BOND-00008;DESK_0;30E/360;annual;04-Apr-2024;100.0;fixed;ModifiedFollowing;WeekendsOnly;EUR;false;AA+;HUDCO Ltd;EU0000000000;fixed_rate;EUROBOND;;;100.0;;;BLT-1008
+9.05;04-Dec-2027;BOND-00009;DESK_1;30/360_US;semi-annual;04-Dec-2025;100.0;fixed;Following;IN_NSE;INR;false;SOV;Government of India;IN0000000000;gsec;IN_GSEC;;;100.0;;;BLT-1009
+10.32;31-Oct-2039;BOND-00010;DESK_2;30/360_US;semi-annual;31-Oct-2024;100.0;fixed;Following;IN_NSE;INR;true;SOV;Government of India;IN0000000000;gsec;IN_GSEC;;;100.0;;;BLT-1010
+9.17;04-Jul-2030;BOND-00011;DESK_3;30/360_US;semi-annual;04-Jul-2025;100.0;fixed;Following;IN_NSE;INR;false;SOV;Government of India;IN0000000000;gsec;IN_GSEC;;;100.0;;;BLT-1011
+7.3;04-Aug-2054;BOND-00012;DESK_0;ACT/365L;annual;04-Aug-2024;100.0;fixed;Following;IN_NSE;INR;false;A;HDFC Bank;IN0000000000;corp_bond;IN_CORP_SEBI;;;100.0;;;BLT-1012
+8.6;04-Aug-2033;BOND-00013;DESK_1;ACT/ACT_ICMA;semi-annual;04-Aug-2026;100.0;fixed;Following;IN_NSE;INR;false;BBB;NTPC Ltd;IN0000000000;corp_bond;IN_CORP_SEBI;;;100.0;;;BLT-1013
+10.31;04-Mar-2027;BOND-00014;DESK_2;ACT/ACT_ICMA;quarterly;04-Mar-2024;100.0;fixed;Following;IN_NSE;INR;false;AAA;Reliance Ind;IN0000000000;corp_bond;IN_CORP_SEBI;;;100.0;;;BLT-1014
+0.0;06-Apr-2027;BOND-00015;DESK_3;ACT/365F;Zero;06-Oct-2026;100.0;tbill_discount;Preceding;IN_NSE;INR;false;SOV;Government of India;IN0020260015;tbill;IN_TBILL;;;100.0;;;BLT-1015
+7.32;04-Sep-2055;BOND-00016;DESK_0;ACT/ACT_ICMA;semi-annual;04-Sep-2025;100.0;fixed;Following;US_SIFMA;USD;false;AAA;US Treasury;US0000000000;gsec;US_TSY;;;100.0;;;BLT-1016
+5.28;04-Mar-2046;BOND-00017;DESK_1;30E/360;annual;04-Mar-2026;100.0;fixed;ModifiedFollowing;WeekendsOnly;EUR;false;AA-;PFC Finance;EU0000000000;fixed_rate;EUROBOND;;;100.0;;;BLT-1017
+0.0;04-Jun-2040;BOND-00018;DESK_2;30/360_US;Zero;04-Jun-2025;100.0;zero;Following;IN_NSE;INR;false;SOV;Government of India;IN0000000000;zero_coupon;IN_GSEC;;;100.0;;;BLT-1018
+7.12;04-Nov-2034;BOND-00019;DESK_3;30/360_US;semi-annual;04-Nov-2024;100.0;fixed;Following;IN_NSE;INR;false;SOV;Government of India;IN0000000000;gsec;IN_GSEC;;;100.0;;;BLT-1019
+8.7;28-Feb-2027;BOND-00020;DESK_0;30/360_US;semi-annual;29-Feb-2024;100.0;fixed;Following;IN_NSE;INR;true;SOV;Government of India;IN0000000000;gsec;IN_GSEC;;;100.0;;;BLT-1020
+9.33;04-Nov-2027;BOND-00021;DESK_1;ACT/365L;quarterly;04-Nov-2025;100.0;fixed;Following;IN_NSE;INR;false;AAA;NTPC Ltd;IN0000000000;corp_bond;IN_CORP_SEBI;;;100.0;;;BLT-1021
+6.23;04-Jun-2044;BOND-00022;DESK_2;ACT/ACT_ICMA;semi-annual;04-Jun-2024;100.0;fixed;Following;IN_NSE;INR;false;AA+;Reliance Ind;IN0000000000;corp_bond;IN_CORP_SEBI;;;100.0;;;BLT-1022
+5.7;04-Nov-2027;BOND-00023;DESK_3;ACT/ACT_ICMA;semi-annual;04-Nov-2024;100.0;fixed;Following;IN_NSE;INR;false;AA;Larsen & Toubro;IN0000000000;corp_bond;IN_CORP_SEBI;;;100.0;;;BLT-1023
+0.0;29-Dec-2026;BOND-00024;DESK_0;ACT/365F;Zero;29-Sep-2026;100.0;tbill_discount;Preceding;IN_NSE;INR;false;SOV;Government of India;IN0020260024;tbill;IN_TBILL;;;100.0;;;BLT-1024
+8.49;04-Dec-2028;BOND-00025;DESK_1;ACT/ACT_ICMA;semi-annual;31-Jul-2024;100.0;fixed;Following;US_SIFMA;USD;true;AAA;US Treasury;US0000000000;gsec;US_TSY;;;100.0;;;BLT-1025
+9.18;04-Jun-2045;BOND-00026;DESK_2;30E/360;annual;04-Jun-2025;100.0;fixed;ModifiedFollowing;WeekendsOnly;EUR;false;A;REC Limited;EU0000000000;fixed_rate;EUROBOND;;;100.0;;;BLT-1026
+7.91;04-Mar-2040;BOND-00027;DESK_3;30/360_US;semi-annual;04-Mar-2025;100.0;fixed;Following;IN_NSE;INR;false;SOV;Government of India;IN0000000000;gsec;IN_GSEC;;;100.0;;;BLT-1027
+5.19;04-Aug-2033;BOND-00028;DESK_0;30/360_US;semi-annual;04-Aug-2026;100.0;fixed;Following;IN_NSE;INR;false;SOV;Government of India;IN0000000000;gsec;IN_GSEC;;;100.0;;;BLT-1028
+7.33;04-Jul-2028;BOND-00029;DESK_1;30/360_US;semi-annual;04-Jul-2025;100.0;fixed;Following;IN_NSE;INR;false;SOV;Government of India;IN0000000000;gsec;IN_GSEC;;;100.0;;;BLT-1029
+;15/01/2030;CHAOS_BAD_MISSING_CPN;DESK_ERR;ACT/365F;semi-annual;15/01/2025;100.0;fixed;Following;WeekendsOnly;INR;false;AA;Bad Missing Cpn Co;IN0000BAD001;fixed_rate;;;;;;;BLT-ERR1
+95.00%;15/01/2030;CHAOS_BAD_CPN_OOB;DESK_ERR;ACT/365F;semi-annual;15/01/2025;100.0;fixed;Following;WeekendsOnly;INR;false;A;Bad OOB Cpn Co;IN0000BAD002;fixed_rate;;;;;;;BLT-ERR2
+7.50%;15/01/2025;CHAOS_BAD_DATES;DESK_ERR;ACT/365F;semi-annual;15/01/2030;100.0;fixed;Following;WeekendsOnly;INR;false;BBB;Bad Dates Co;IN0000BAD003;fixed_rate;;;;;;;BLT-ERR3

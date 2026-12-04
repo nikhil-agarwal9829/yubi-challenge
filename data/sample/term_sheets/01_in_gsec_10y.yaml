@@ -1,0 +1,18 @@
+bond_id: SAMPLE_IN_GSEC_10Y
+isin: IN0020260011
+name: 7.30% GS 2036
+issuer: Government of India
+rating: SOV
+currency: INR
+market: IN
+instrument_type: gsec
+preset: IN_GSEC
+face_value: 100.0
+issue_date: '2026-06-15'
+maturity_date: '2036-06-15'
+coupon_type: fixed
+coupon_rate: 0.073
+frequency: 2
+day_count: 30/360_US
+business_day_convention: Following
+calendar: IN_NSE

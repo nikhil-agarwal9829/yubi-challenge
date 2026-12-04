@@ -1,3 +1,4 @@
-valuation_date: "2026-12-04"
-default_sample_yield: 0.0715
-description: "Deterministic valuation date and fallback yield for data/sample when quotes omit price/yield."
+valuation_date: '2026-12-04'
+default_sample_yield: 0.074563
+seed: 42
+universe_size: 1000

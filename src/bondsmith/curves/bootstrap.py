@@ -1,0 +1,421 @@
+"""Par-yield and fixed-income instrument curve bootstrapping."""
+
+from __future__ import annotations
+
+import math
+from collections.abc import Callable, Sequence
+from datetime import date
+
+from bondsmith.curves.interpolation import (
+    INTERPOLATION_REGISTRY,
+    evaluate_discount_factor,
+)
+from bondsmith.domain.errors import ConvergenceError, ValidationError
+from bondsmith.domain.models import Curve, CurvePoint, TermSheet
+from bondsmith.pricing.scalar import extract_remaining_cashflows_and_times
+
+
+def _brent_root(
+    func: Callable[[float], float],
+    lo: float,
+    hi: float,
+    tol: float = 1e-13,
+    max_iter: int = 120,
+) -> float:
+    """Deterministic 1D Brent-bisection safeguard solver on a bracketed root."""
+    fa = float(func(lo))
+    fb = float(func(hi))
+    if abs(fa) <= tol:
+        return lo
+    if abs(fb) <= tol:
+        return hi
+    if fa * fb > 0.0:
+        raise ConvergenceError(f"Bootstrap root not bracketed on [{lo}, {hi}]: f=({fa}, {fb})")
+
+    a, b = lo, hi
+    c, fc = a, fa
+    d = b - a
+    e = d
+    for _ in range(max_iter):
+        if (fb > 0.0 and fc > 0.0) or (fb < 0.0 and fc < 0.0):
+            c, fc = a, fa
+            d = b - a
+            e = d
+        if abs(fc) < abs(fb):
+            a, b, c = b, c, b
+            fa, fb, fc = fb, fc, fb
+        tol1 = 2.0 * 2.220446049250313e-16 * abs(b) + 0.5 * tol
+        xm = 0.5 * (c - b)
+        if abs(xm) <= tol1 or abs(fb) <= 1e-14:
+            return b
+        if abs(e) >= tol1 and abs(fa) > abs(fb):
+            s = fb / fa
+            if a == c:
+                p = 2.0 * xm * s
+                q = 1.0 - s
+            else:
+                q = fa / fc
+                r = fb / fc
+                p = s * (2.0 * xm * q * (q - r) - (b - a) * (r - 1.0))
+                q = (q - 1.0) * (r - 1.0) * (s - 1.0)
+            if p > 0.0:
+                q = -q
+            p = abs(p)
+            min1 = 3.0 * xm * q - abs(tol1 * q)
+            min2 = abs(e * q)
+            if 2.0 * p < (min1 if min1 < min2 else min2):
+                e = d
+                d = p / q
+            else:
+                d = xm
+                e = d
+        else:
+            d = xm
+            e = d
+        a = b
+        fa = fb
+        b = b + d if abs(d) > tol1 else b + math.copysign(tol1, xm)
+        fb = float(func(b))
+    return b
+
+
+def par_coupon_schedule_times(tenor_years: float, frequency: int) -> list[float]:
+    """Generate backward-stepped coupon year fractions ending at tenor_years."""
+    if tenor_years <= 0.0:
+        raise ValidationError(f"tenor_years must be > 0, got {tenor_years}")
+    if frequency <= 0:
+        return [tenor_years]
+    dt = 1.0 / float(frequency)
+    if tenor_years <= dt + 1e-12:
+        return [tenor_years]
+    times: list[float] = []
+    cur = tenor_years
+    while cur > 1e-10:
+        times.append(cur)
+        cur -= dt
+    times.reverse()
+    return times
+
+
+def price_par_schedule(
+    tenor_years: float,
+    par_yield: float,
+    frequency: int,
+    tenors: Sequence[float],
+    zero_rates: Sequence[float],
+    discount_factors: Sequence[float],
+    interpolation: str,
+) -> float:
+    """Evaluate dirty/clean price (= 1.0 at exact par) on the curve."""
+    c_times = par_coupon_schedule_times(tenor_years, frequency)
+    if len(c_times) == 1 and tenor_years <= (1.0 / float(max(1, frequency))) + 1e-12:
+        # Money-market / short single-payment deposit/T-bill pillar: DF = 1 / (1 + y * T)
+        df = evaluate_discount_factor(
+            tenor_years, tenors, zero_rates, discount_factors, interpolation
+        )
+        return (1.0 + par_yield * tenor_years) * df
+
+    prev = 0.0
+    pv = 0.0
+    for idx, t_k in enumerate(c_times):
+        dt = t_k - prev
+        amt = par_yield * dt + (1.0 if idx == len(c_times) - 1 else 0.0)
+        df = evaluate_discount_factor(t_k, tenors, zero_rates, discount_factors, interpolation)
+        pv += amt * df
+        prev = t_k
+    return pv
+
+
+def bootstrap_curve(
+    points: Sequence[CurvePoint],
+    *,
+    interpolation: str = "monotone_convex",
+    frequency: int = 2,
+    day_count: str = "ACT/365F",
+    curve_id: str | None = None,
+    as_of_date: date | None = None,
+) -> Curve:
+    """Bootstrap zero rates and discount factors from par yields, zero rates, or DFs.
+
+    For sparse tenors where intermediate par-bond coupon dates fall after the prior knot
+    (e.g. 5Y -> 10Y), solves iteratively with Brent root finding so the interpolated curve
+    reprices every input par instrument to 1.0 within < 1e-12.
+    """
+    if not points:
+        raise ValidationError("bootstrap_curve requires at least one CurvePoint")
+
+    INTERPOLATION_REGISTRY.get(interpolation)
+    sorted_pts = sorted(points, key=lambda p: p.tenor_years)
+    tenors_in = [p.tenor_years for p in sorted_pts]
+    if len(tenors_in) != len(set(tenors_in)):
+        raise ValidationError("Duplicate tenor_years in curve points")
+
+    resolved_as_of = as_of_date or sorted_pts[0].as_of_date
+    resolved_id = curve_id or sorted_pts[0].curve_id
+
+    tenors: list[float] = []
+    zero_rates: list[float] = []
+    dfs: list[float] = []
+    out_points: list[CurvePoint] = []
+
+    for pt in sorted_pts:
+        t = pt.tenor_years
+        if pt.discount_factor is not None:
+            df = pt.discount_factor
+            z = -math.log(df) / t
+            par = pt.par_yield
+        elif pt.zero_rate is not None:
+            z = pt.zero_rate
+            df = math.exp(-z * t)
+            par = pt.par_yield
+        elif pt.par_yield is not None:
+            par = pt.par_yield
+            c_times = par_coupon_schedule_times(t, frequency)
+            dt_single = 1.0 / float(max(1, frequency))
+            if len(c_times) == 1 and t <= dt_single + 1e-12:
+                denom = 1.0 + par * t
+                if denom <= 0.0:
+                    raise ValidationError(f"Negative discount denominator at tenor={t}: {denom}")
+                df = 1.0 / denom
+                z = -math.log(df) / t
+            else:
+                # Check if all interior coupons precede tenors[-1] (closed-form step vs Brent)
+                prior_max = tenors[-1] if tenors else 0.0
+                if all(tk <= prior_max + 1e-12 for tk in c_times[:-1]):
+                    prev = 0.0
+                    pv_prev = 0.0
+                    for tk in c_times[:-1]:
+                        df_k = evaluate_discount_factor(tk, tenors, zero_rates, dfs, interpolation)
+                        pv_prev += par * (tk - prev) * df_k
+                        prev = tk
+                    dt_last = c_times[-1] - prev
+                    df = (1.0 - pv_prev) / (1.0 + par * dt_last)
+                    if df <= 0.0:
+                        raise ConvergenceError(
+                            f"Non-positive bootstrapped DF={df} at tenor={t}, par={par}"
+                        )
+                    z = -math.log(df) / t
+                else:
+                    # Coupons span (prior_max, t]; solve z(t) so interpolated curve prices par=1.0
+                    idx_pos = len(tenors)
+                    tenors.append(t)
+                    zero_rates.append(par)
+                    dfs.append(math.exp(-par * t))
+
+                    def _err(
+                        cand_z: float,
+                        *,
+                        _pos: int = idx_pos,
+                        _t: float = t,
+                        _par: float = par,
+                    ) -> float:
+                        zero_rates[_pos] = cand_z
+                        dfs[_pos] = math.exp(-cand_z * _t)
+                        return (
+                            price_par_schedule(
+                                _t, _par, frequency, tenors, zero_rates, dfs, interpolation
+                            )
+                            - 1.0
+                        )
+
+                    z = _brent_root(_err, -0.25, 0.75, tol=1e-13)
+                    df = math.exp(-z * t)
+                    zero_rates.pop()
+                    dfs.pop()
+                    tenors.pop()
+        else:
+            raise ValidationError(f"CurvePoint at tenor={t} has no rate or discount factor")
+
+        tenors.append(t)
+        zero_rates.append(z)
+        dfs.append(df)
+
+    # Outer Gauss-Seidel refinement for non-local interpolators (monotone_convex, cubic spline)
+    if interpolation not in ("log_linear_df", "linear_zero") and len(sorted_pts) > 2:
+        for _sweep in range(12):
+            max_err = 0.0
+            for idx, pt in enumerate(sorted_pts):
+                if (
+                    pt.par_yield is None
+                    or pt.discount_factor is not None
+                    or pt.zero_rate is not None
+                ):
+                    continue
+                t = pt.tenor_years
+                par = pt.par_yield
+                c_times = par_coupon_schedule_times(t, frequency)
+                dt_single = 1.0 / float(max(1, frequency))
+                if len(c_times) == 1 and t <= dt_single + 1e-12:
+                    continue
+                cur_err = abs(
+                    price_par_schedule(t, par, frequency, tenors, zero_rates, dfs, interpolation)
+                    - 1.0
+                )
+                max_err = max(max_err, cur_err)
+                if cur_err > 1e-12:
+
+                    def _refine_err(
+                        cand_z: float,
+                        *,
+                        _pos: int = idx,
+                        _t: float = t,
+                        _par: float = par,
+                    ) -> float:
+                        zero_rates[_pos] = cand_z
+                        dfs[_pos] = math.exp(-cand_z * _t)
+                        return (
+                            price_par_schedule(
+                                _t, _par, frequency, tenors, zero_rates, dfs, interpolation
+                            )
+                            - 1.0
+                        )
+
+                    z_cur = zero_rates[idx]
+                    z_ref = _brent_root(_refine_err, z_cur - 0.15, z_cur + 0.15, tol=1e-13)
+                    zero_rates[idx] = z_ref
+                    dfs[idx] = math.exp(-z_ref * t)
+            if max_err <= 1e-12:
+                break
+
+    for pt, t, z, df in zip(sorted_pts, tenors, zero_rates, dfs, strict=True):
+        out_points.append(
+            CurvePoint(
+                curve_id=resolved_id,
+                as_of_date=resolved_as_of,
+                tenor=pt.tenor,
+                tenor_years=t,
+                par_yield=pt.par_yield,
+                zero_rate=z,
+                discount_factor=df,
+                passthrough=dict(pt.passthrough),
+            )
+        )
+
+    return Curve(
+        curve_id=resolved_id,
+        as_of_date=resolved_as_of,
+        interpolation=interpolation,
+        day_count=day_count,
+        points=out_points,
+    )
+
+
+def bootstrap_from_bonds(
+    instruments: Sequence[tuple[TermSheet, float]],
+    as_of_date: date,
+    *,
+    is_dirty_price: bool = True,
+    interpolation: str = "log_linear_df",
+    day_count: str = "ACT/365F",
+    curve_id: str = "BOND_BOOTSTRAP",
+) -> Curve:
+    """Bootstrap zero curve directly from (TermSheet, market_price) T-bills and G-Secs.
+
+    Instruments are sorted ascending by final remaining cashflow year fraction t_end.
+    For each pillar instrument, solves zero_rate(t_end) so the interpolated zero curve
+    reprices the instrument exactly to target_dirty_price within < 1e-11.
+    """
+    if not instruments:
+        raise ValidationError("bootstrap_from_bonds requires at least one instrument")
+    INTERPOLATION_REGISTRY.get(interpolation)
+
+    prepared: list[tuple[float, list[float], list[float], float, str]] = []
+    for bond, px in instruments:
+        times, amounts, accrued = extract_remaining_cashflows_and_times(bond, as_of_date)
+        if not times:
+            raise ValidationError(
+                f"Bond {bond.bond_id} has no remaining cash flows on {as_of_date}"
+            )
+        target_dirty = float(px) if is_dirty_price else float(px) + accrued
+        prepared.append((times[-1], times, amounts, target_dirty, bond.bond_id))
+
+    prepared.sort(key=lambda item: item[0])
+
+    tenors: list[float] = []
+    zero_rates: list[float] = []
+    dfs: list[float] = []
+    out_points: list[CurvePoint] = []
+
+    for t_end, times, amounts, target_dirty, bond_id in prepared:
+        if tenors and abs(t_end - tenors[-1]) <= 1e-9:
+            raise ValidationError(
+                f"Duplicate maturity pillar {t_end:.6f}y in bootstrap_from_bonds ({bond_id})"
+            )
+        idx_pos = len(tenors)
+        tenors.append(t_end)
+        zero_rates.append(0.06)
+        dfs.append(math.exp(-0.06 * t_end))
+
+        def _pv_err(
+            cand_z: float,
+            *,
+            _pos: int = idx_pos,
+            _tend: float = t_end,
+            _times: list[float] = times,
+            _amts: list[float] = amounts,
+            _target: float = target_dirty,
+        ) -> float:
+            zero_rates[_pos] = cand_z
+            dfs[_pos] = math.exp(-cand_z * _tend)
+            pv = 0.0
+            for tk, amt in zip(_times, _amts, strict=True):
+                df_k = evaluate_discount_factor(tk, tenors, zero_rates, dfs, interpolation)
+                pv += amt * df_k
+            return pv - _target
+
+        z_sol = _brent_root(_pv_err, -0.25, 0.75, tol=1e-13)
+        df_sol = math.exp(-z_sol * t_end)
+        zero_rates[idx_pos] = z_sol
+        dfs[idx_pos] = df_sol
+
+    if interpolation not in ("log_linear_df", "linear_zero") and len(prepared) > 2:
+        for _sweep in range(12):
+            max_err = 0.0
+            for idx_pos, (t_end, times, amounts, target_dirty, _) in enumerate(prepared):
+
+                def _pv_ref(
+                    cand_z: float,
+                    *,
+                    _pos: int = idx_pos,
+                    _tend: float = t_end,
+                    _times: list[float] = times,
+                    _amts: list[float] = amounts,
+                    _target: float = target_dirty,
+                ) -> float:
+                    zero_rates[_pos] = cand_z
+                    dfs[_pos] = math.exp(-cand_z * _tend)
+                    pv = 0.0
+                    for tk, amt in zip(_times, _amts, strict=True):
+                        pv += amt * evaluate_discount_factor(
+                            tk, tenors, zero_rates, dfs, interpolation
+                        )
+                    return pv - _target
+
+                cur_err = abs(_pv_ref(zero_rates[idx_pos]))
+                max_err = max(max_err, cur_err)
+                if cur_err > 1e-11:
+                    z_cur = zero_rates[idx_pos]
+                    z_ref = _brent_root(_pv_ref, z_cur - 0.15, z_cur + 0.15, tol=1e-13)
+                    zero_rates[idx_pos] = z_ref
+                    dfs[idx_pos] = math.exp(-z_ref * t_end)
+            if max_err <= 1e-11:
+                break
+
+    for (t_end, _, _, _, _), z_sol, df_sol in zip(prepared, zero_rates, dfs, strict=True):
+        out_points.append(
+            CurvePoint(
+                curve_id=curve_id,
+                as_of_date=as_of_date,
+                tenor_years=t_end,
+                zero_rate=z_sol,
+                discount_factor=df_sol,
+            )
+        )
+
+    return Curve(
+        curve_id=curve_id,
+        as_of_date=as_of_date,
+        interpolation=interpolation,
+        day_count=day_count,
+        points=out_points,
+    )

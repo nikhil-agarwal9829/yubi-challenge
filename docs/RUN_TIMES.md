@@ -60,4 +60,4 @@ Separate Linux container environment table (never mixed with `Windows Host (AMD6
 
 ### Cross-Platform Determinism Verification
 
-- **Linux (`ubuntu-latest` GitHub Actions `evaluator.yml` & `docker run --network=none`)** and **Windows 11 + Docker Desktop (`mingw32-make run`)** independently verified bit-identical `output_sha256` (`85b8d436...` on Phase 4 `007dbf9`; `d525dfa8...` on Phase 5 `56077ec`; `56906615...` on Phase 5 fix / Phase 6 `b03ab73`; and `920b1cdddf371b59f2562d32d25a83d12c7c1470bea6e1925de0754695fc50f78` across all three backends `scalar`, `numpy`, and `numba` in Phase 7).
+- **Linux (`ubuntu-latest` GitHub Actions `evaluator.yml` & `docker run --network=none`)** and **Windows 11 + Docker Desktop (`mingw32-make run`)** independently verified bit-identical `output_sha256` (`85b8d436...` on Phase 4 `007dbf9`; `d525dfa8...` on Phase 5 `56077ec`; `56906615...` on Phase 5 fix / Phase 6 `b03ab73`; `920b1cdd...` in Phase 7–9 pre-fallback; and `7b5c3d226861cde1ec1f99d9dbaf1447ceac743d0acc8d665ca1f0440a0e87cc` after enabling curve-file priority for unquoted sample bonds in `runner.py`).

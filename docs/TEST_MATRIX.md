@@ -2,7 +2,7 @@
 
 Complete mapping from financial invariants, mathematical properties, differential parity contracts, and systems guards to executable test evidence in `tests/`.
 
-**Latest Verified Baseline:** `268 passed, 0 failed` in quick profile locally (`267 passed, 1 skipped` inside Docker `bondsmith:test` where `test_repo_pins_valid` skips cleanly; `88%` line coverage across `6,480` statements in `src/bondsmith/`, deterministic Hypothesis profiles `derandomize=True`). In CI `full-proof` (`BONDSMITH_TEST_PROFILE=full`), the 2,000-bond QuantLib parity suite writes [`benchmarks/parity_report.json`](../benchmarks/parity_report.json) (`max_clean_abs_error = 2.501e-12`, `max_accrued_abs_error = 1.243e-14`, `max_ytm_abs_error = 9.767e-14`), alongside 500-bond Decimal oracle and 2,000-bond backend parity checks. Full multi-repeat benchmark suite (`src/bondsmith/benchmark.py`) runs under `make bench`.
+**Latest Verified Baseline:** `272 passed, 0 failed` in quick profile locally (`271 passed, 1 skipped` inside Docker `bondsmith:test` where `test_repo_pins_valid` skips cleanly; `88%` line coverage in `src/bondsmith/`, deterministic Hypothesis profiles `derandomize=True`). In CI `full-proof` (`BONDSMITH_TEST_PROFILE=full`), the 2,000-bond QuantLib parity suite writes [`benchmarks/parity_report.json`](../benchmarks/parity_report.json) (`max_clean_abs_error = 2.501e-12`, `max_accrued_abs_error = 1.243e-14`, `max_ytm_abs_error = 9.767e-14`), alongside 500-bond Decimal oracle and 2,000-bond backend parity checks. Full multi-repeat benchmark suite (`src/bondsmith/benchmark.py`) runs under `make bench`.
 
 ---
 

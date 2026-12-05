@@ -24,6 +24,7 @@
 | 16 | Invalid fallback `instrument_type` strings (`"fixed_bond"`, `"ust"`) | Live server logs (422) | `0453f4f` |
 | 17 | Alpine reactive `Proxy` broke Chart.js canvases & schema bindings | Live browser + screenshot review | `0453f4f` |
 | 18 | `NaN`/`Infinity` API payloads returned HTTP 500 & quick parity overwrite | Phase 8 review + screenshots | `d2dc1bd` |
+| 19 | Term-sheet-only folder priced 0 bonds ("Unable to resolve settlement date") | Manual review | Final review fix |
 
 Record every real case where AI-generated code was wrong, as it happens. Do not invent entries.
 
@@ -261,3 +262,16 @@ Record every real case where AI-generated code was wrong, as it happens. Do not 
 - **Fix:** Switched all API schema floats to `FiniteFloat`/`PositiveFloat` with `ConfigDict(extra="forbid", allow_inf_nan=False)`, added a `RequestValidationError` + global `Exception` (`500 application/problem+json` + `request_id`) handler and upload temp-path sanitization, fixed UI labels/bindings (Batch accepted/read & `>= 1,000` throughput gate, Demand window sync & `~1.5x` default bid-to-cover, Scenario parameter display, settled cashflow styling), injected `BONDSMITH_GIT_SHA` at build time, isolated quick parity output to `benchmarks/parity_report_quick.json`, and regenerated the full `2,000`-bond `benchmarks/parity_report.json`.
 - **Regression test added:** `tests/api/test_api_v1.py::test_hypothesis_fuzz_post_endpoints_problem_json` & `test_phase8_review_contracts_and_ui_bindings`
 - **Commit:** `d2dc1bd` (Phase 8 review fixes commit)
+
+
+---
+
+## Entry 19 — Term-sheet-only input folders priced `0` bonds without explicit quotes or `config.yaml`
+- **Date/time:** 2026-12-05 17:50 IST
+- **File / function:** `src/bondsmith/runner.py::run_folder`, `src/bondsmith/domain/settlement.py::resolve_settlement_date`
+- **What the AI generated:** `run_folder` raised `ValuationDateError("Unable to resolve settlement date...")` for every unquoted bond whenever `input_dir` lacked `quotes.csv`, `config.yaml`, or `--valuation-date` (ignoring curve files in `input_dir` as well as bundled fallback defaults), and failed to route unquoted bonds through an input folder's curve (`price_off_curve`) or `spread_bps` quotes, pricing `0` bonds on unseen term-sheet-only directories.
+- **How it was caught:** Caught by manual review testing a bare folder with `ISIN,Cpn,Maturity,Issue,Freq,Basis` and two rows (`Bonds Priced 0`).
+- **Root cause:** Settlement resolution inside `run_folder` stopped at `input config.yaml` without cascading through `input curve as_of_date -> bundled default data/sample/config.yaml`, and pricing resolution lacked the `curve file -> --default-yield / input config -> bundled default yield` chain.
+- **Fix:** Added `resolve_settlement_date_with_source`, `_load_bundled_default_config`, `BONDSMITH_DEFAULT_YIELD` / `Makefile` `VALUATION_DATE` / `DEFAULT_YIELD`, curve-file pricing (`price_off_curve`, `quote_source="curve"`), `spread_bps` pricing, and bundled fallbacks flagged with `quote_source="default_yield"` + loud warnings in `pricing_warnings` and CLI output.
+- **Regression test added:** `tests/generalization/test_holdout_generalization.py::test_term_sheet_only_folder_fallback_determinism_and_warnings`, `test_folder_with_own_curve_prices_off_curve`, and `test_env_override_valuation_date_and_default_yield`
+- **Commit:** Final review fixes commit on `main`

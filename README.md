@@ -40,16 +40,20 @@ Point `make run` or Docker directly at any directory containing bond term sheets
 
 ```bash
 make run DATA=/path/to/folder OUT=./out
+make run DATA=/path/to/folder OUT=./out VALUATION_DATE=2026-12-08 DEFAULT_YIELD=0.0725
 ```
 
 Plain Docker equivalent (POSIX; on Windows PowerShell use `${PWD}`):
 
 ```bash
-docker run --rm -v "/path/to/folder:/data:ro" -v "/path/to/out:/out" bondsmith:test run --input /data --out /out
+docker run --rm -e BONDSMITH_VALUATION_DATE=2026-12-08 -e BONDSMITH_DEFAULT_YIELD=0.0725 \
+  -v "/path/to/folder:/data:ro" -v "/path/to/out:/out" bondsmith:test run --input /data --out /out
 ```
 
 - **Accepted formats:** `.csv`, `.tsv`, `.json`, `.jsonl`, `.yaml`, `.yml`, `.xlsx`.
-- **Valuation inputs:** Supply quotes inline (`yield_rate`, `clean_price`, `dirty_price`, `settlement_date`), via a quotes file, via `config.yaml` (`valuation_date`, `default_sample_yield`), or via `--valuation-date` / `--default-yield` (`BONDSMITH_VALUATION_DATE`).
+- **Deterministic Fallback Chain (never calls `date.today()`):**
+  - *Settlement date:* `quote.settlement_date` → `quote.trade_date + settlement_days` → `--valuation-date` / `BONDSMITH_VALUATION_DATE` (`VALUATION_DATE=...`) → `config.yaml` in input folder → curve `as_of_date` in input folder → bundled `data/sample/config.yaml` (`2026-12-04`) with a **loud warning** in the run summary and `ingestion_report.json`.
+  - *Pricing input:* per-bond `quote` (`yield` / `clean_price` / `dirty_price` / `spread_bps`) → curve file in input folder (`price_off_curve`, `quote_source="curve"`) → `--default-yield` / `BONDSMITH_DEFAULT_YIELD` (`DEFAULT_YIELD=...`) / input `config.yaml` `default_sample_yield` → bundled `data/sample/config.yaml` `default_sample_yield` (`0.074563`), flagged per bond as `quote_source="default_yield"` with a **loud warning**.
 - **Written artifacts (`OUT`):**
   - `results.csv` and `results.json` — clean/dirty price, accrued interest, YTM, Macaulay/modified duration, convexity, DV01, yield elasticity, Z-spread.
   - `ingestion_report.json` — column mappings, inferred rate units, per-row default warnings, quarantined rows with exact reasons, ignored columns with fuzzy suggestions.
@@ -110,7 +114,7 @@ flowchart LR
 | `conventions/` | Generic typed `Registry[T]`, 8 day-count classes, 5 BDC rules, offline holiday CSV calendars, 5 market presets |
 | `schedule/` | Backward/forward coupon date generator, short/long stubs, step-up coupons, amortising schedules, premium redemption |
 | `pricing/` | Compounded periodic pricing (`scalar`), 50-digit `decimal_oracle`, safeguarded Newton + Brent YTM solver, risk Greeks, T-Bill pricer, `SCHEDULE_CACHE`, `numpy` SoA & `numba` kernels |
-| `curves/` | Real-schedule par-curve bootstrap, 4 curve interpolators, Nelder-Mead NSS curve fitter, Z-spread solver |
+| `curves/` | Real-schedule par-curve bootstrap, 4 curve interpolators, deterministic variable-projection NSS curve fitter, Z-spread solver |
 | `demand/` | Bid-book normalization, uniform/discriminatory clearing engine, economic ±bp arc & PAVA+PCHIP point elasticity |
 | `scenarios/` | Curve shock parser (`+100bp`, `steepener`, `flattener`, `butterfly`, `spread:+150bp`) and full-reval vs Taylor P&L attribution |
 | `sim/` | Seeded synthetic universe generator, NSS base + Vasicek/PCA dynamics, bid books, and 6-format messy chaos generator |
@@ -156,7 +160,7 @@ Mapped to canonical `TermSheet(bond_id="BOND-00000", issue_date=2024-02-29, matu
 - **50-Digit Decimal Oracle (`src/bondsmith/pricing/decimal_oracle.py`):** 500 random bonds across all 8 day counts (including `ACT/365L`), ex-coupon windows, step-up, amortising, and EOM rules agree within `< 1e-9` per 100 face value.
 - **Multi-Backend Parity:** `scalar`, `numpy`, and `numba` agree within `< 1e-12` across 2,000 bonds and produce identical SHA-256 `output_sha256` hashes.
 - **Holdout Generalization in CI (`evaluator.yml`):** Tests a fresh unseen seed (`BONDSMITH_HOLDOUT_SEED=987654`) and unseen schema folder (`data/holdout/unseen_schema.csv`).
-- **Cross-Platform Determinism:** Bit-identical `output_sha256` (`920b1cdddf371b59f2562d32d25a83d12c7c1470bea6e1925de0754695fc50f78`) verified across Windows 11 host, Linux Docker (`--network=none`), and GitHub Actions `ubuntu-latest`.
+- **Cross-Platform Determinism:** Bit-identical `output_sha256` (`7b5c3d226861cde1ec1f99d9dbaf1447ceac743d0acc8d665ca1f0440a0e87cc` on current `data/sample`) verified across Windows 11 host, Linux Docker (`--network=none`), and GitHub Actions `ubuntu-latest`.
 
 | Invariant / Proof Category | Method | Evidence |
 |---|---|---|

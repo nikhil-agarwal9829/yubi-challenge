@@ -559,6 +559,13 @@ def demo(
     table.add_row("Output SHA-256", str(report["output_sha256"]))
     console.print(table)
 
+    fallback_msgs = [
+        str(w) for w in report.get("pricing_warnings", []) if "FALLBACK" in str(w).upper()
+    ]
+    if fallback_msgs:
+        for w in fallback_msgs:
+            console.print(f"[bold yellow]WARNING:[/bold yellow] {w}")
+
 
 @app.command()
 def run(
@@ -638,6 +645,13 @@ def run(
     table.add_row("Bonds Priced", str(report["bonds_priced"]))
     table.add_row("Output SHA-256", str(report["output_sha256"]))
     console.print(table)
+
+    fallback_msgs = [
+        str(w) for w in report.get("pricing_warnings", []) if "FALLBACK" in str(w).upper()
+    ]
+    if fallback_msgs:
+        for w in fallback_msgs:
+            console.print(f"[bold yellow]WARNING:[/bold yellow] {w}")
 
     ingest_sec = stage_timings.get("ingest_sec", 0.0)
     pricing_sec = stage_timings.get("pricing_sec", 0.0)

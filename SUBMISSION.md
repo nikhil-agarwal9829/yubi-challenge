@@ -2,7 +2,7 @@ Submission Header: Problem 1 – High-Precision Bond Pricing Engine
 Candidate Name: Nikhil Agarwal
 Institution & Roll Identifier: VIT Chennai | 23BCE1596
 GitHub Repository Link: https://github.com/nikhil-agarwal9829/yubi-challenge
-Target Commit Hash: <TO BE FILLED AT FREEZE>
+Target Commit Hash: cf24d9da4d12a928fca69b48a0136be25a86206d (code freeze; the final commit only records this hash)
 
 ## 1. Problem Definition
 

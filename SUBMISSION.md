@@ -56,7 +56,7 @@ Sources: [results.json](benchmarks/results.json), [parity_report.json](benchmark
 
 ## 8. AI Assistance Audit Log
 
-**Tools:** <MODEL NAMES>.
+**Tools:** Google Antigravity (`Gemini 4 Hydrogen High`) for implementation and test generation; Claude for independent quantitative review and adversarial verification.
 
 1. **Per-cell rate inference (`normalise_rate`):** `"1.5"` scaled to `1.5%` while `"1"` became `100%`. *Caught:* manual CSV review. *Fix:* single per-column unit scan + suffix override + bounds/invariance tests.
 2. **Demand elasticity window & log-log tail:** Count brackets (`±len/4`) and OLS tail gave `-204`/`-415` vs `-62.6`. *Caught:* manual sample-book audit. *Fix:* real-pricer `±bp` window, PAVA+PCHIP slope, `demand_per_bp` + linear/splitting guards.

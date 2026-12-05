@@ -5,13 +5,12 @@ IMAGE_RUNTIME := bondsmith:runtime
 OUT ?= ./out
 BENCH_MAX_N ?= 1000000
 
+ifeq ($(OS),Windows_NT)
 run:
-	docker build --target test -t $(IMAGE_TEST) .
-ifeq ($(strip $(DATA)),)
-	docker run --rm $(IMAGE_TEST)
+	@powershell -NoProfile -Command "$$t0 = [Diagnostics.Stopwatch]::StartNew(); docker build --target test -t $(IMAGE_TEST) .; if ($$LASTEXITCODE -ne 0) { exit $$LASTEXITCODE }; $$t0.Stop(); $$bsec = [math]::Round($$t0.Elapsed.TotalSeconds, 2); if ('$(strip $(DATA))' -eq '') { docker run --rm -e BONDSMITH_DOCKER_BUILD_SEC=$$bsec $(IMAGE_TEST) } else { New-Item -ItemType Directory -Force -Path '$(OUT)' | Out-Null; docker run --rm -e BONDSMITH_DOCKER_BUILD_SEC=$$bsec -v '$(abspath $(DATA)):/data:ro' -v '$(abspath $(OUT)):/out' $(IMAGE_TEST) run --input /data --out /out }"
 else
-	mkdir -p "$(OUT)" && chmod 0777 "$(OUT)"
-	docker run --rm -v "$(abspath $(DATA)):/data:ro" -v "$(abspath $(OUT)):/out" $(IMAGE_TEST) run --input /data --out /out
+run:
+	@t0=$$(date +%s); docker build --target test -t $(IMAGE_TEST) . && t1=$$(date +%s) && bsec=$$((t1 - t0)) && if [ -z "$(strip $(DATA))" ]; then docker run --rm -e BONDSMITH_DOCKER_BUILD_SEC="$$bsec" $(IMAGE_TEST); else mkdir -p "$(OUT)" && chmod 0777 "$(OUT)" && docker run --rm -e BONDSMITH_DOCKER_BUILD_SEC="$$bsec" -v "$(abspath $(DATA)):/data:ro" -v "$(abspath $(OUT)):/out" $(IMAGE_TEST) run --input /data --out /out; fi
 endif
 
 docker-build:

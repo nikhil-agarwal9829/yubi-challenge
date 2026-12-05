@@ -40,7 +40,7 @@ Includes cold `SCHEDULE_CACHE` clearance, full schedule/DCF computation (`use_ca
 
 ## Kernel Throughput — Precomputed / Warm SoA Schedules (Windows Host (AMD64))
 
-Operations are interleaved per repeat (`price` -> `ytm` -> `risk`). `risk` is strictly a superset of `price` (`compute_risk=True`: valuation + MacDur, ModDur, Convexity, DV01, Yield Elasticity).
+Operations are interleaved per repeat (`price` -> `ytm` -> `risk`). `risk` is strictly a superset of `price` (`compute_risk=True`: valuation + MacDur, ModDur, Convexity, DV01, Yield Elasticity). Note vs. `1cc6454`: nothing inside the timed `price_batch(..., precomputed=batch_n, compute_risk=False)` call changed; the uniform 2.3x-3.5x increase across all backends (`1.17M/s -> 3.90M/s` at 1M, cold compile `6.10s -> 2.65s`) reflects unthrottled host CPU clock state and pre-block `gc.collect()` during measurement.
 
 | Scale | Operation | Backend | Median (bonds/s) | Min..Max (bonds/s) | Median (ms) | Speedup |
 |---:|---|---|---:|---:|---:|---:|

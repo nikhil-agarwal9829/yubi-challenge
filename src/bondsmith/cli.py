@@ -5,6 +5,7 @@ from __future__ import annotations
 import os
 import subprocess
 import sys
+import time
 from datetime import date
 from pathlib import Path
 from typing import Annotated, Literal
@@ -578,23 +579,31 @@ def run(
         console.print(f"[red]Input directory not found:[/red] {target_dir}")
         raise typer.Exit(code=1)
 
+    stage_timings: dict[str, float] = {}
     report = run_folder(
         target_dir,
         out_dir,
         valuation_date=_parse_iso_opt(valuation_date),
         default_yield=_normalise_cli_yield(default_yield),
         backend=backend,
+        stage_timings=stage_timings,
     )
 
+    tests_sec: float | None = None
+    bench_sec: float | None = None
     if input_dir is None:
         if not skip_tests:
             env = dict(os.environ)
             env.setdefault("BONDSMITH_TEST_PROFILE", "quick")
+            t_test0 = time.perf_counter()
             proc = subprocess.run([sys.executable, "-m", "pytest", "-q"], env=env, check=False)
+            tests_sec = max(0.0, time.perf_counter() - t_test0)
             if proc.returncode != 0:
                 raise typer.Exit(code=proc.returncode)
         if not skip_bench:
-            bench(quick=True, repeats=3)
+            t_bench0 = time.perf_counter()
+            bench(smoke=True)
+            bench_sec = max(0.0, time.perf_counter() - t_bench0)
 
     table = Table(title="Bondsmith Run Summary")
     table.add_column("Metric", style="cyan")
@@ -610,9 +619,37 @@ def run(
     table.add_row("Output SHA-256", str(report["output_sha256"]))
     console.print(table)
 
+    ingest_sec = stage_timings.get("ingest_sec", 0.0)
+    pricing_sec = stage_timings.get("pricing_sec", 0.0)
+    container_total = ingest_sec + pricing_sec + (tests_sec or 0.0) + (bench_sec or 0.0)
+    build_sec_raw = os.getenv("BONDSMITH_DOCKER_BUILD_SEC")
+    build_sec = float(build_sec_raw) if build_sec_raw and build_sec_raw.strip() else None
+
+    timing_table = Table(title="Bondsmith Stage Timing Breakdown")
+    timing_table.add_column("Stage", style="cyan")
+    timing_table.add_column("Duration (s)", justify="right", style="white")
+    if build_sec is not None:
+        timing_table.add_row("Docker Build", f"{build_sec:.2f}")
+    timing_table.add_row("Data Load / Ingest", f"{ingest_sec:.2f}")
+    timing_table.add_row("Pricing Run", f"{pricing_sec:.2f}")
+    if tests_sec is not None:
+        timing_table.add_row("Tests (quick pytest)", f"{tests_sec:.2f}")
+    if bench_sec is not None:
+        timing_table.add_row("Smoke Bench (2k, 1 rep)", f"{bench_sec:.2f}")
+    timing_table.add_row("Container Run Total", f"{container_total:.2f}")
+    if build_sec is not None:
+        timing_table.add_row("Total (Build + Run)", f"{build_sec + container_total:.2f}")
+    console.print(timing_table)
+
 
 @app.command()
 def bench(
+    smoke: Annotated[
+        bool,
+        typer.Option(
+            "--smoke", help="Run minimal 2k-bond smoke benchmark (default backend, 1 rep)."
+        ),
+    ] = False,
     quick: Annotated[bool, typer.Option("--quick", help="Run quick 10k-bond benchmark.")] = False,
     max_n: Annotated[
         int, typer.Option("--max-n", help="Max scale in full benchmark mode.")
@@ -627,7 +664,31 @@ def bench(
         Path | None, typer.Option("--out-md", help="Optional path for benchmark Markdown.")
     ] = None,
 ) -> None:
-    """Run deterministic Bondsmith performance benchmarks (quick=10k, full=up to max-n)."""
+    """Run deterministic Bondsmith benchmarks (smoke=2k, quick=10k, full=up to max-n)."""
+    if smoke:
+        from bondsmith.benchmark import run_smoke_benchmark
+
+        srep = run_smoke_benchmark(n_bonds=2000, out_json=out_json, out_md=out_md)
+        env_label = srep.get("environment", {}).get("environment_label", "Host")
+        st = Table(
+            title=(
+                f"Bondsmith Smoke Benchmark ({srep['n_bonds']:,} bonds, "
+                f"{srep['backend']}, 1 rep, {env_label})"
+            )
+        )
+        st.add_column("Stage", style="cyan")
+        st.add_column("Throughput (bonds/s)", justify="right", style="white")
+        st.add_column("Duration (ms)", justify="right", style="white")
+        for label, key in (
+            ("Cold E2E (schedules + price)", "cold_e2e"),
+            ("Warm Kernel (price)", "warm_price"),
+            ("Warm Kernel (risk)", "warm_risk"),
+        ):
+            d = srep[key]
+            st.add_row(label, f"{d['bonds_per_sec']:,.0f}", f"{d['median_sec'] * 1000.0:.2f}")
+        console.print(st)
+        return
+
     from bondsmith.benchmark import run_benchmark_suite
 
     report = run_benchmark_suite(

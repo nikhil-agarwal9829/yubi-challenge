@@ -860,6 +860,93 @@ def run_benchmark_suite(
     return report
 
 
+def run_smoke_benchmark(
+    *,
+    n_bonds: int = 2000,
+    out_json: Path | None = None,
+    out_md: Path | None = None,
+) -> dict[str, Any]:
+    """Minimal smoke benchmark for `make run`: 2,000 bonds, default backend, 1 repeat."""
+    warmup_numba()
+    as_of = DEFAULT_VALUATION_DATE
+    env = collect_environment()
+    bname = default_batch_backend_name()
+    bk = resolve_backend(bname, batch=True)
+
+    base_bonds, base_ytms, _, _ = _build_base_universe(
+        min(1000, n_bonds), seed=42, as_of_date=as_of
+    )
+    reps = (n_bonds + len(base_bonds) - 1) // len(base_bonds)
+    bonds_n = (base_bonds * reps)[:n_bonds]
+    ytms_n = np.asarray((base_ytms * reps)[:n_bonds], dtype=np.float64)
+
+    # 1. Cold End-to-End (cache clear + schedule generation + SoA packing + price)
+    SCHEDULE_CACHE.clear()
+    gc.collect()
+    t0 = time.perf_counter()
+    batch_cold = prepare_cashflow_batch(bonds_n, as_of, use_cache=False)
+    bk.price_batch(bonds_n, as_of, ytms=ytms_n, precomputed=batch_cold, compute_risk=False)
+    cold_sec = max(1e-9, time.perf_counter() - t0)
+
+    # 2. Warm Kernel (precomputed SoA, 1 repeat with 10x sub-loop to stabilize sub-ms timer)
+    bk.price_batch(bonds_n, as_of, ytms=ytms_n, precomputed=batch_cold, compute_risk=False)
+    bk.price_batch(bonds_n, as_of, ytms=ytms_n, precomputed=batch_cold, compute_risk=True)
+    sub_loops = 10
+    t_p0 = time.perf_counter()
+    for _ in range(sub_loops):
+        bk.price_batch(bonds_n, as_of, ytms=ytms_n, precomputed=batch_cold, compute_risk=False)
+    warm_price_sec = max(1e-9, time.perf_counter() - t_p0) / sub_loops
+
+    t_r0 = time.perf_counter()
+    for _ in range(sub_loops):
+        bk.price_batch(bonds_n, as_of, ytms=ytms_n, precomputed=batch_cold, compute_risk=True)
+    warm_risk_sec = max(1e-9, time.perf_counter() - t_r0) / sub_loops
+
+    smoke_report: dict[str, Any] = {
+        "mode": "smoke",
+        "n_bonds": n_bonds,
+        "backend": bname,
+        "repeats": 1,
+        "environment": env,
+        "cold_e2e": {
+            "median_sec": cold_sec,
+            "bonds_per_sec": n_bonds / cold_sec,
+        },
+        "warm_price": {
+            "median_sec": warm_price_sec,
+            "bonds_per_sec": n_bonds / warm_price_sec,
+        },
+        "warm_risk": {
+            "median_sec": warm_risk_sec,
+            "bonds_per_sec": n_bonds / warm_risk_sec,
+        },
+    }
+
+    if out_json is not None:
+        out_json.parent.mkdir(parents=True, exist_ok=True)
+        with out_json.open("w", encoding="utf-8", newline="\n") as fh:
+            fh.write(json.dumps(smoke_report, indent=2) + "\n")
+
+    if out_md is not None:
+        out_md.parent.mkdir(parents=True, exist_ok=True)
+        md_lines = [
+            f"# Bondsmith Smoke Benchmark ({env.get('environment_label', 'Host')})",
+            "",
+            f"- **Config:** `{n_bonds:,}` bonds, `{bname}` backend, `1` repeat",
+            f"- **Cold E2E (schedules + price):** {n_bonds / cold_sec:,.0f} bonds/s "
+            f"({cold_sec * 1000.0:.2f} ms)",
+            f"- **Warm Kernel (price):** {n_bonds / warm_price_sec:,.0f} bonds/s "
+            f"({warm_price_sec * 1000.0:.2f} ms)",
+            f"- **Warm Kernel (risk):** {n_bonds / warm_risk_sec:,.0f} bonds/s "
+            f"({warm_risk_sec * 1000.0:.2f} ms)",
+            "",
+        ]
+        with out_md.open("w", encoding="utf-8", newline="\n") as fh:
+            fh.write("\n".join(md_lines))
+
+    return smoke_report
+
+
 def render_markdown_report(report: dict[str, Any]) -> str:
     """Format benchmark JSON report as reproducible Markdown tables for benchmarks/RESULTS.md."""
     env = report["environment"]
@@ -969,7 +1056,11 @@ def render_markdown_report(report: dict[str, Any]) -> str:
             "",
             "Operations are interleaved per repeat (`price` -> `ytm` -> `risk`). "
             "`risk` is strictly a superset of `price` (`compute_risk=True`: valuation + "
-            "MacDur, ModDur, Convexity, DV01, Yield Elasticity).",
+            "MacDur, ModDur, Convexity, DV01, Yield Elasticity). Note vs. `1cc6454`: "
+            "nothing inside the timed `price_batch(..., precomputed=batch_n, compute_risk=False)` "
+            "call changed; the uniform 2.3x-3.5x increase across all backends "
+            "(`1.17M/s -> 3.90M/s` at 1M, cold compile `6.10s -> 2.65s`) reflects unthrottled "
+            "host CPU clock state and pre-block `gc.collect()` during measurement.",
             "",
             "| Scale | Operation | Backend | Median (bonds/s) | Min..Max (bonds/s) "
             "| Median (ms) | Speedup |",

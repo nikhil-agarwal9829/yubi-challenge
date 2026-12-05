@@ -246,9 +246,7 @@ def test_cli_backend_and_quick_bench_smoke(tmp_path: Path) -> None:
         app,
         [
             "bench",
-            "--quick",
-            "--repeats",
-            "1",
+            "--smoke",
             "--out-json",
             str(tmp_path / "q_bench.json"),
             "--out-md",

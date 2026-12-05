@@ -25,7 +25,15 @@ Target mandate: one-command `make run` completes end-to-end in `< 180 s` (`<= 17
 | Windows + Docker Desktop (`29.10.1`) | Phase 5 review fix (`bondsmith:test`, economic arc/PCHIP point elasticity, `GOI_2036_730`) | `mingw32-make run` (Git Bash) | `84.4` | `1eaf1d2` | Exit `0`; 204 passed, 1 skipped, 1216 priced (`56906615...`), `51.1s` wheel download |
 | Windows + Docker Desktop (`29.10.1`) | Phase 6 (`bondsmith:test`, metamorphic, fuzz, 500-bond Decimal, 2-proc determinism, 92% cov) | `mingw32-make run` (Git Bash) | `92.2` | `b03ab73` | Exit `0`; 250 passed, 1 skipped, 1216 priced (`56906615...`), `54.0s` wheel download |
 | Windows + Docker Desktop (`29.10.1`) | Phase 7 (`bondsmith:test`, pre-warmed Numba, 10k quick bench, backend-invariant hash) | `mingw32-make run` (Git Bash) | `40.2` (`101.7` wheel sync) | `0b1a1ab` | Exit `0`; 256 passed (`27.99s` pytest), 1 skipped, 1216 priced (`920b1cdd...`), Numba 10k risk `4.09M/s` (`23.2x`) |
-| Windows + Docker Desktop (`29.10.1`) | Phase 7 review (`bondsmith:test`, cold E2E quick-bench, sub-30s container pytest) | `mingw32-make run` | `50.61` (`~66` incl. 15.5s wheel sync) | Phase 7 review | Exit `0`; `29.31s` container pytest (`257` passed, `1` skipped), `1216` priced (`920b1cdd...`) |
+| Windows + Docker Desktop (`29.10.1`) | Phase 7 review (`bondsmith:test`, cold E2E quick-bench, sub-30s container pytest) | `mingw32-make run` | `50.61` (`~66` incl. 15.5s wheel sync) | `ef9e79a` | Exit `0`; `29.31s` container pytest (`257` passed, `1` skipped), `1216` priced (`920b1cdd...`) |
+| Windows + Docker Desktop (`29.10.1`) | Phase 7 smoke-bench (`2k` numba 1-rep + stage timings) | `mingw32-make run` | `81.32` (`26.31` container run + `55.01` rebuild) | Stage-timing commit | `0.28s` ingest, `1.28s` pricing, `23.99s` pytest, `0.77s` 2k smoke bench (`7,732/s` E2E, `4.60M/s` kernel) |
+
+## Per-Stage Timing Breakdown (`make run`)
+
+| Environment | Docker Build (s) | Data Load / Ingest (s) | Pricing Run (s) | Quick Pytest (s) | Smoke Bench `2k` (s) | Container Total (s) | End-to-End Total (s) |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Windows Host + Docker Desktop (local rebuild w/ wheel sync) | `55.01` | `0.28` | `1.28` | `23.99` | `0.77` | `26.31` | `81.32` |
+| GitHub Actions (`ubuntu-latest`, cold no-cache) | *Pending CI verification* | — | — | — | — | — | — |
 
 ## Linux Docker Container Quick-Bench (`10k` Bonds, `bondsmith:test`, `x86_64`)
 

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import csv
+import time
 from datetime import date
 from pathlib import Path
 from typing import Any, Literal
@@ -50,11 +51,13 @@ def run_folder(
     valuation_date: date | None = None,
     default_yield: float | None = None,
     backend: str | None = None,
+    stage_timings: dict[str, float] | None = None,
 ) -> dict[str, Any]:
     """Ingest every supported file in input_dir, price all accepted bonds, write outputs."""
     if not input_dir.is_dir():
         raise FileNotFoundError(f"Input directory does not exist: {input_dir}")
 
+    t_ingest_start = time.perf_counter()
     out_dir.mkdir(parents=True, exist_ok=True)
     cfg_val_date, cfg_yield = _load_sample_config(input_dir)
     fallback_yield = default_yield if default_yield is not None else cfg_yield
@@ -102,6 +105,7 @@ def run_folder(
         all_bids.extend(bundle.bids)
         all_curve_pts.extend(bundle.curve_points)
 
+    t_pricing_start = time.perf_counter()
     results: list[dict[str, Any]] = []
     pricing_warnings: list[str] = []
     backend_impl = resolve_backend(backend, batch=True)
@@ -310,5 +314,10 @@ def run_folder(
         writer = csv.DictWriter(fh, fieldnames=fieldnames, lineterminator="\n")
         writer.writeheader()
         writer.writerows(results)
+
+    if stage_timings is not None:
+        t_end = time.perf_counter()
+        stage_timings["ingest_sec"] = max(0.0, t_pricing_start - t_ingest_start)
+        stage_timings["pricing_sec"] = max(0.0, t_end - t_pricing_start)
 
     return aggregate_report

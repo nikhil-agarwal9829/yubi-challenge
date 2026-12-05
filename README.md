@@ -49,7 +49,7 @@ docker run --rm -v "/path/to/folder:/data:ro" -v "/path/to/out:/out" bondsmith:t
 ```
 
 - **Accepted formats:** `.csv`, `.tsv`, `.json`, `.jsonl`, `.yaml`, `.yml`, `.xlsx`.
-- **Valuation inputs:** Supply quotes inline (`yield_rate`, `clean_price`, `dirty_price`, `settlement_date`), via a quotes file, via a `config.yaml` (`valuation_date`, `default_yield`), or via `--valuation-date` / `--default-yield` (`BONDSMITH_VALUATION_DATE`).
+- **Valuation inputs:** Supply quotes inline (`yield_rate`, `clean_price`, `dirty_price`, `settlement_date`), via a quotes file, via `config.yaml` (`valuation_date`, `default_sample_yield`), or via `--valuation-date` / `--default-yield` (`BONDSMITH_VALUATION_DATE`).
 - **Written artifacts (`OUT`):**
   - `results.csv` and `results.json` — clean/dirty price, accrued interest, YTM, Macaulay/modified duration, convexity, DV01, yield elasticity, Z-spread.
   - `ingestion_report.json` — column mappings, inferred rate units, per-row default warnings, quarantined rows with exact reasons, ignored columns with fuzzy suggestions.

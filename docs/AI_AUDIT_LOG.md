@@ -1,6 +1,29 @@
 # AI Assistance Audit Log
 
-**Tools used:** Google Antigravity (Gemini 4 Hydrogen High).
+**Tools used:** Google Antigravity (`Gemini 4 Hydrogen High`) for implementation/testing; Claude for independent quantitative and architectural review.
+
+## Summary Table
+
+| Entry | Defect Summary | Caught By | Fixed In |
+|---:|---|---|---|
+| 1 | Malformed 71-char `uv` SHA-256 digest in `Dockerfile` | CI (`evaluator.yml`) | `7e8f488` |
+| 2 | `test_repo_pins_valid` assumed repo root files inside container | CI (`evaluator.yml`) | `7623000` |
+| 3 | `is_blank("None")` shadowed `Unadjusted` BDC & zero-coupon freq | Unit test | `f390969` |
+| 4 | Decimal-comma `"7,50"` parsed as `750%`, missing coupon cap | Manual review | `37887fd` |
+| 5 | Per-cell rate unit inference misclassified `[1.5, 1, 0.9, 0.5]` | Manual review | `37887fd` |
+| 6 | Combined `term_sheet+quote` quarantined unquoted valid bonds | Integration test | `69a544b` |
+| 7 | Accrued/CF filter used `accrual_end` instead of `payment_date` | QuantLib parity test | `69a544b` |
+| 8 | YTM Brent fallback overflowed `float64` at `-0.99 * f` | QuantLib parity test | `69a544b` |
+| 9 | First-period discounting violated `30/360` day-31 additivity | QuantLib parity test | `69a544b` |
+| 10 | Holiday-shifted coupon discounting & signed `30/360` Decimal sign | QuantLib parity test | `69a544b` |
+| 11 | Holiday maturity settlement accrued & Feb-clamped stub false-positive | Extended QuantLib parity | `de7d38d` |
+| 12 | Par-curve bootstrap used idealised fractions instead of real schedules | Manual Phase 4 review | `56077ec` |
+| 13 | Simulator, chaos & runner writers emitted CRLF on Windows | Manual cross-OS review | `56077ec` |
+| 14 | Demand elasticity used count brackets, log-log tail & mismatched bond | Manual Phase 5 review | `1eaf1d2` |
+| 15 | Decimal `ACT/ACT_ICMA` lacked notional sub-period splitting | 500-bond Decimal check | `b03ab73` |
+| 16 | Invalid fallback `instrument_type` strings (`"fixed_bond"`, `"ust"`) | Live server logs (422) | `0453f4f` |
+| 17 | Alpine reactive `Proxy` broke Chart.js canvases & schema bindings | Live browser + screenshot review | `0453f4f` |
+| 18 | `NaN`/`Infinity` API payloads returned HTTP 500 & quick parity overwrite | Phase 8 review + screenshots | `d2dc1bd` |
 
 Record every real case where AI-generated code was wrong, as it happens. Do not invent entries.
 
@@ -50,7 +73,7 @@ Record every real case where AI-generated code was wrong, as it happens. Do not 
 - **Root cause:** Stripping all commas assumes US/Indian thousands grouping (`1,000`, `1,00,000`) and fails on European decimal-comma inputs (`7,50`), while `TermSheet` lacked a `[0, 0.5]` `coupon_rate` sanity bound.
 - **Fix:** Added column-level thousands-grouping detection (`ColumnScanStats`) so `"7,50"` parses as `7.50` (`0.075`) only when the column has no thousands-grouped values (otherwise quarantined as ambiguous), generated conversion logs strictly from the final stored value, and enforced `coupon_rate in [0.0, 0.5]` with exact quarantine reason `"coupon_rate out of bounds"`.
 - **Regression test added:** `tests/ingest/test_ingestion_pipeline.py::test_decimal_comma_and_out_of_bounds_coupon`
-- **Commit:** Fixed in the Phase 2 manual-review follow-up commit
+- **Commit:** `37887fd` (Phase 2 review fix)
 
 ---
 
@@ -74,7 +97,7 @@ Record every real case where AI-generated code was wrong, as it happens. Do not 
 - **Root cause:** Treated blank quote cells in a combined term-sheet-and-quote file as invalid quote records instead of optional unquoted bonds.
 - **Fix:** Only construct a `Quote` in `TERM_SHEET_AND_QUOTE` mode when at least one quote value (`clean_price`, `dirty_price`, `yield_rate`, `spread_bps`) is present; pure `QUOTE` files still quarantine blank quote rows.
 - **Regression test added:** `tests/unit/test_conventions_and_pricing.py::test_decimal_oracle_agreement_and_cli_commands` (`bonds_sample.csv` 6-bond run)
-- **Commit:** Fixed during Phase 3 implementation before commit
+- **Commit:** `69a544b` (fixed before Phase 3 commit)
 
 ---
 
@@ -86,7 +109,7 @@ Record every real case where AI-generated code was wrong, as it happens. Do not 
 - **Root cause:** Confused unadjusted accrual end date with adjusted cash payment date: under `Following`, a buyer settling on the unadjusted holiday coupon date still receives the rolled Monday payment and owes full accrued interest (`2.4325`), whereas under `Preceding` (`payment_date = 2025-04-11`) the coupon was already paid (`accrued = 0.0`).
 - **Fix:** Selected the first cash flow with `cf.payment_date > settlement_date` in `compute_accrued_interest` and `decimal_price_from_yield` (clamping `acc_end_eff = min(settlement_date, cf.accrual_end)`), and retained all remaining coupons with `cf.payment_date > settlement_date`.
 - **Regression test added:** `tests/edge/test_bond_edge_cases.py::test_holiday_rolled_coupon_settlement_accrued` and `tests/parity/test_quantlib_parity.py`
-- **Commit:** Fixed during Phase 3 implementation before commit
+- **Commit:** `69a544b` (fixed before Phase 3 commit)
 
 ---
 
@@ -98,7 +121,7 @@ Record every real case where AI-generated code was wrong, as it happens. Do not 
 - **Root cause:** Naive Newton overshot the negative-yield boundary on a steep long-duration bond, and Brent evaluated a fixed `-0.99 * f` bracket endpoint without checking `f * t * log(1 + y/f) <= 700`.
 - **Fix:** Added safeguarded Newton (tracking monotone bracket `[lo, hi]` with bisection fallback when Newton steps outside) and computed an overflow-safe lower bound `lo_hard` with progressive bracket expansion via `math.exp(-eff_freq * t * math.log(base))`.
 - **Regression test added:** `tests/parity/test_quantlib_parity.py::test_quantlib_parity_seeded_universe`
-- **Commit:** Fixed during Phase 3 implementation before commit
+- **Commit:** `69a544b` (fixed before Phase 3 commit)
 
 ---
 
@@ -110,7 +133,7 @@ Record every real case where AI-generated code was wrong, as it happens. Do not 
 - **Root cause:** `30/360` is non-additive across day 31; QuantLib's `CashFlows::npv` / street-convention `w` defines remaining first-period time as `DCF(accrual_start, payment_date) - DCF(accrual_start, settlement_date)` (`90/360 - 16/360 = 74/360`), preserving `accrued_fraction + remaining_fraction == 1` of the coupon period.
 - **Fix:** For the first unpaid coupon when `cf.accrual_start < settlement_date`, compute `dt = DCF(cf.accrual_start, cf.payment_date) - DCF(cf.accrual_start, min(settlement_date, cf.accrual_end))`.
 - **Regression test added:** `tests/edge/test_bond_edge_cases.py::test_thirty_360_day31_settlement_period_additivity` and `tests/parity/test_quantlib_parity.py`
-- **Commit:** Fixed during Phase 3 implementation before commit
+- **Commit:** `69a544b` (fixed before Phase 3 commit)
 
 
 ---
@@ -123,7 +146,7 @@ Record every real case where AI-generated code was wrong, as it happens. Do not 
 - **Root cause:** QuantLib's `CashFlows::npv` evaluates every `Coupon`'s time increment relative to its unadjusted `accrual_start` via `DCF(accrual_start, payment_date) - DCF(accrual_start, prev_d)` without clamping `prev_d` to `accrual_end` (only `accrued_interest` stops accruing at `accrual_end`), and `Thirty360` applies its day-31 rules directly on `(start, end)` rather than negating `day_count(end, start)`.
 - **Fix:** Removed the first-period-only and `min(prev_d, cf.accrual_end)` restrictions on PV discounting in both `scalar.py` and `decimal_oracle.py`, and moved the `30/360` branch ahead of `if start > end:` in `_decimal_dcf`.
 - **Regression test added:** `tests/edge/test_bond_edge_cases.py::test_holiday_shifted_discounting_and_decimal_parity` and `tests/parity/test_quantlib_parity.py::test_quantlib_parity_seeded_universe` (all 2,000 bonds passing in `full` profile)
-- **Commit:** Fixed during Phase 3 implementation before commit
+- **Commit:** `69a544b` (fixed before Phase 3 commit)
 
 
 ---
@@ -140,7 +163,7 @@ Record every real case where AI-generated code was wrong, as it happens. Do not 
 - **Root cause:** (1) Accrued cutoff checked unadjusted `maturity_date` instead of schedule `payment_date`; (2) stub detection checked forward day-addition against backward-stepped dates, conflating month-length clamping in February with a genuine stub.
 - **Fix:** (1) Removed `settlement_date >= bond.maturity_date` early exit in `compute_accrued_interest` and `decimal_price_from_yield` (relying on `cf.payment_date > settlement_date`); (2) checked front stubs backward (`add_months(p_end, -step_months) != p_start`) and only checked back stubs when `direction == "forward"` or `penultimate_coupon_date is not None`.
 - **Regression test added:** `tests/edge/test_bond_edge_cases.py` and `tests/parity/test_quantlib_parity.py::test_quantlib_parity_seeded_universe`
-- **Commit:** Fixed during Phase 3 review before commit
+- **Commit:** `de7d38d` (Phase 3 review commit)
 
 
 ---
@@ -153,7 +176,7 @@ Record every real case where AI-generated code was wrong, as it happens. Do not 
 - **Root cause:** (1) `sample_par_curve_points` stored continuous NSS `par_yield`/`discount_factor` values that disagreed with discrete piecewise curve interpolation between knots, and `bootstrap_curve` trusted `discount_factor` ahead of `par_yield`; (2) `par_coupon_schedule_times` ignored actual calendar coupon dates and day-count fractions (`ACT/365F` leap years, calendar shifts).
 - **Fix:** Constructed canonical `TermSheet` par instruments inside `bootstrap_curve` (`_par_instrument_schedule`) evaluated via `extract_remaining_cashflows_and_times` using the curve's `(day_count, frequency, business_day_convention, calendar)`, prioritized `par_yield` when `prefer_par=True` (default), and harmonized `sample_base_curve` / `data/sample/curve_par.csv` to use the bootstrapped par convention (`30/360_US` semi-annual).
 - **Regression test added:** `tests/invariants/test_curve_invariants.py::test_par_bond_reprices_to_par_across_interpolators_and_tenors` (all 9 tenors × 4 interpolators × 3 day counts within `< 1e-8`)
-- **Commit:** Fixed during Phase 4 review before Phase 5 commit
+- **Commit:** `56077ec` (Phase 4 review fix + Phase 5 commit)
 
 
 ---
@@ -166,7 +189,7 @@ Record every real case where AI-generated code was wrong, as it happens. Do not 
 - **Root cause:** `Path.write_text` defaults to `os.linesep` (`\r\n` on Windows) when `newline` is omitted, and `csv.writer`/`DictWriter` defaults `lineterminator` to `"\r\n"`.
 - **Fix:** Updated every file writer across `sim/runner.py`, `sim/chaos.py`, `runner.py`, and added `write_lf_text` in `output.py` using `newline="\n"` and `lineterminator="\n"` + `encoding="utf-8"`, regenerated `data/sample/`, and added `"crlf_files": []` to `data/sample/messy/manifest.json`.
 - **Regression test added:** `tests/sim/test_simulator.py::test_generated_files_use_lf_newlines_only` (asserts zero `\r\n` bytes in simulated, chaos, runner output, and committed `data/sample/` text files)
-- **Commit:** Fixed in LF-only writers commit on `main`
+- **Commit:** `56077ec` (LF-only writers commit)
 
 
 ---
@@ -198,7 +221,7 @@ Record every real case where AI-generated code was wrong, as it happens. Do not 
 - **Root cause:** `_decimal_dcf` simplified multi-period / boundary-crossing `ACT/ACT_ICMA` intervals instead of mirroring `ActualActualICMA` notional-period splitting (`add_months(..., 12 // eff_freq)`).
 - **Fix:** Updated `_decimal_dcf` for `ACT/ACT_ICMA` to split multi-period and holiday-extended intervals across `12/freq`-month notional periods matching `ActualActualICMA`.
 - **Regression test added:** `tests/metamorphic/test_pricing_metamorphic.py::test_float64_vs_decimal_oracle_500_random_bonds` (500 random bonds across all 8 day counts within `< 1e-9`)
-- **Commit:** Fixed in Phase 6 commit on `main`
+- **Commit:** `b03ab73` (Phase 6 commit)
 
 
 ---
@@ -211,7 +234,7 @@ Record every real case where AI-generated code was wrong, as it happens. Do not 
 - **Root cause:** UI client fallback and API sample helper used unvalidated string literals outside `InstrumentType` without a regression check posting every sample in `/api/v1/presets` to `/api/v1/price`.
 - **Fix:** Changed `app.js` fallback to `'fixed_rate'`, added `"instrument_type": "gsec"` to the `IN_GSEC` sample and `"instrument_type": "fixed_rate"` to `US_TSY` in `_sample_pricer_bonds()`, and added `data:,` favicon in `index.html`.
 - **Regression test added:** `tests/api/test_api_v1.py::test_system_presets_and_conventions_endpoints` (posts every sample returned by `/api/v1/presets` to `/api/v1/price`)
-- **Commit:** Fixed during Phase 8 prior to commit on `main`
+- **Commit:** `0453f4f` (Phase 8 commit)
 
 
 ---
@@ -224,7 +247,7 @@ Record every real case where AI-generated code was wrong, as it happens. Do not 
 - **Root cause:** Alpine 3 wraps `this.charts` in a `Proxy`, corrupting Chart.js internal canvas 2D state (`ctx.save()`); field names were inferred instead of checked directly against `NSSModel`, `IngestionReport`, and `parity_report.json`.
 - **Fix:** Moved `_BONDSMITH_CHARTS` outside Alpine's reactive object with `requestAnimationFrame` resize handling on tab/theme switch, removed duplicate `x-init="init()"`, aligned every template binding to exact schema keys (`rmse_bps`, `detail`, `total_bonds`, `max_clean_abs_error`, `max_accrued_abs_error`, `max_ytm_abs_error`), and compacted table/badge layouts.
 - **Regression verified:** Live Chrome DevTools re-verification & clean screenshots of all 6 dashboard pages with zero console or HTTP errors.
-- **Commit:** Fixed during Phase 8 prior to commit on `main`
+- **Commit:** `0453f4f` (Phase 8 commit)
 
 
 ---
@@ -237,4 +260,4 @@ Record every real case where AI-generated code was wrong, as it happens. Do not 
 - **Root cause:** Python's standard `json.loads` accepts `NaN`/`Infinity` while Starlette's `JSONResponse` forbids them unless validated upfront by Pydantic (`allow_inf_nan=False` + `FiniteFloat`/`PositiveFloat`).
 - **Fix:** Switched all API schema floats to `FiniteFloat`/`PositiveFloat` with `ConfigDict(extra="forbid", allow_inf_nan=False)`, added a `RequestValidationError` + global `Exception` (`500 application/problem+json` + `request_id`) handler and upload temp-path sanitization, fixed UI labels/bindings (Batch accepted/read & `>= 1,000` throughput gate, Demand window sync & `~1.5x` default bid-to-cover, Scenario parameter display, settled cashflow styling), injected `BONDSMITH_GIT_SHA` at build time, isolated quick parity output to `benchmarks/parity_report_quick.json`, and regenerated the full `2,000`-bond `benchmarks/parity_report.json`.
 - **Regression test added:** `tests/api/test_api_v1.py::test_hypothesis_fuzz_post_endpoints_problem_json` & `test_phase8_review_contracts_and_ui_bindings`
-- **Commit:** Fixed during Phase 8 review before commit on `main`
+- **Commit:** `d2dc1bd` (Phase 8 review fixes commit)

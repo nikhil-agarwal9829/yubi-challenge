@@ -28,13 +28,16 @@ Target mandate: one-command `make run` completes end-to-end in `< 180 s` (`<= 17
 | Windows + Docker Desktop (`29.10.1`) | Phase 7 review (`bondsmith:test`, cold E2E quick-bench, sub-30s container pytest) | `mingw32-make run` | `50.61` (`~66` incl. 15.5s wheel sync) | `ef9e79a` | Exit `0`; `29.31s` container pytest (`257` passed, `1` skipped), `1216` priced (`920b1cdd...`) |
 | Windows + Docker Desktop (`29.10.1`) | Phase 7 smoke-bench (`2k` numba 1-rep + lazy CLI + parallel determinism) | `mingw32-make run` | `66.64` (`21.99` container run + `44.65` rebuild) | `4dab03e` | `0.29s` ingest, `1.27s` pricing, `19.61s` pytest, `0.83s` 2k smoke bench (`7,807/s` E2E, `4.07M-4.39M/s` kernel) |
 | GitHub Actions (`ubuntu-latest`) | Cold CI (`evaluator.yml` `plain-docker-oneliner` & `evaluator-run`) | `make run` + offline holdout | `63` (`plain-docker-oneliner`) / `93` (`evaluator-run`) | `4dab03e` | `status=Success`, total `evaluator-run = 93s <= 100s` target (down from `147s`); `full-proof` = `53s` |
+| Windows + Docker Desktop (`29.10.1`) | Phase 8 review (`bondsmith:test`, API/UI + full parity artifact preserved) | `mingw32-make run` | `111.18` (`104.04` build+run; `36.18` container run) | `d2dc1bd` | Exit `0`; `267` passed, `1` skipped (`test_repo_pins_valid`), `1216` priced (`920b1cdd...`) |
+| GitHub Actions (`ubuntu-latest`) | Cold CI (`evaluator.yml` & `ci.yml` on `d2dc1bd`) | `make run` + offline holdout | `62.0` (`plain-docker-oneliner`) / `92.0` (`evaluator-run`) | `d2dc1bd` | `evaluator.yml` (`47512903098`) `1m 36s`; `ci.yml` (`47512903082`): `docker` `83.0s`, `full-proof` `54.0s`, `quality` `5m 48s` |
 
 ## Per-Stage Timing Breakdown (`make run`)
 
 | Environment | Docker Build (s) | Data Load / Ingest (s) | Pricing Run (s) | Quick Pytest (s) | Smoke Bench `2k` (s) | Container Total (s) | End-to-End Total (s) |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| Windows Host + Docker Desktop (local rebuild w/ wheel sync) | `44.65` | `0.29` | `1.27` | `19.61` | `0.83` | `21.99` | `66.64` |
-| GitHub Actions (`ubuntu-latest`, cold no-cache) | `~41` | — | — | `~20` | `<1` | `~22` | `63` (`plain-docker-oneliner`) / `93` (`evaluator-run` incl. 2nd offline `--network=none` run) |
+| Windows Host + Docker Desktop (Phase 7 `4dab03e`, cached layers) | `44.65` | `0.29` | `1.27` | `19.61` | `0.83` | `21.99` | `66.64` |
+| Windows Host + Docker Desktop (Phase 8 `d2dc1bd`, `test` rebuild + `httpx`/`fastapi`) | `67.86` | `0.53` | `2.29` | `31.74` | `1.62` | `36.18` | `104.04` (`111.18` wall) |
+| GitHub Actions (`ubuntu-latest`, cold no-cache `d2dc1bd`) | `~41` | — | — | — | — | — | `62.0` (`plain-docker-oneliner`) / `92.0` (`evaluator-run`) |
 
 ## Linux Docker Container Quick-Bench (`10k` Bonds, `bondsmith:test`, `x86_64`)
 

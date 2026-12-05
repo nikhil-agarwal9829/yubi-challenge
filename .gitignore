@@ -19,3 +19,13 @@ htmlcov/
 data/gen/
 *.tmp
 benchmarks/parity_report_quick.json
+
+# Scratch, logs & private defense/prompt files
+output.txt
+*.log
+coverage.xml
+r.json
+report.json
+.hypothesis/
+docs/DEFENSE_NOTES.md
+docs/MASTER_PROMPT_v2.md

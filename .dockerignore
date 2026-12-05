@@ -13,3 +13,7 @@ build
 docs/screenshots
 data/gen
 .numba_cache
+.hypothesis
+docs/DEFENSE_NOTES.md
+docs/MASTER_PROMPT_v2.md
+*.log

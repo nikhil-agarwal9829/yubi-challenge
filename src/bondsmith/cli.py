@@ -15,12 +15,6 @@ from rich.console import Console
 from rich.table import Table
 
 from bondsmith.domain.errors import BondsmithError
-from bondsmith.domain.settlement import resolve_settlement_date
-from bondsmith.ingest.pipeline import ingest_file
-from bondsmith.output import canonical_json_bytes, sha256_hex
-from bondsmith.pricing import price_bond, solve_ytm
-from bondsmith.runner import run_folder
-from bondsmith.schedule import generate_schedule
 from bondsmith.version import APP_NAME, __version__
 
 app = typer.Typer(
@@ -100,6 +94,9 @@ def ingest(
     ] = None,
 ) -> None:
     """Ingest a file into canonical Bondsmith models and write IngestionReport JSON."""
+    from bondsmith.ingest.pipeline import ingest_file
+    from bondsmith.output import canonical_json_bytes
+
     try:
         bundle = ingest_file(
             file,
@@ -156,6 +153,11 @@ def price(
     out: Annotated[Path | None, typer.Option("--out", help="Write JSON pricing results.")] = None,
 ) -> None:
     """Price bond(s) from yield, clean price, dirty price, or file quotes."""
+    from bondsmith.domain.settlement import resolve_settlement_date
+    from bondsmith.ingest.pipeline import ingest_file
+    from bondsmith.output import canonical_json_bytes, sha256_hex
+    from bondsmith.pricing import price_bond
+
     try:
         bundle = ingest_file(file)
         if not bundle.term_sheets:
@@ -238,6 +240,10 @@ def yield_cmd(
     ] = None,
 ) -> None:
     """Solve Yield-to-Maturity from clean or dirty market price."""
+    from bondsmith.domain.settlement import resolve_settlement_date
+    from bondsmith.ingest.pipeline import ingest_file
+    from bondsmith.pricing import price_bond, solve_ytm
+
     try:
         bundle = ingest_file(file)
         if not bundle.term_sheets:
@@ -294,6 +300,10 @@ def cashflows(
     out: Annotated[Path | None, typer.Option("--out", help="Write JSON schedule.")] = None,
 ) -> None:
     """Generate and print cash-flow schedule for bond(s) in file."""
+    from bondsmith.ingest.pipeline import ingest_file
+    from bondsmith.output import canonical_json_bytes
+    from bondsmith.schedule import generate_schedule
+
     try:
         bundle = ingest_file(file)
         if not bundle.term_sheets:
@@ -379,6 +389,9 @@ def demand(
 ) -> None:
     """Compute aggregate demand curve, price elasticity of demand, and auction clearing."""
     from bondsmith.demand import analyze_demand
+    from bondsmith.domain.settlement import resolve_settlement_date
+    from bondsmith.ingest.pipeline import ingest_file
+    from bondsmith.output import canonical_json_bytes
 
     if mode not in ("uniform", "discriminatory"):
         console.print(f"[red]Invalid --mode {mode!r}; choose 'uniform' or 'discriminatory'[/red]")
@@ -481,6 +494,9 @@ def scenario(
 ) -> None:
     """Revalue a bond portfolio under a curve shock vs duration+convexity attribution."""
     from bondsmith.curves import bootstrap_curve
+    from bondsmith.domain.settlement import resolve_settlement_date
+    from bondsmith.ingest.pipeline import ingest_file
+    from bondsmith.output import canonical_json_bytes
     from bondsmith.scenarios import parse_shock_spec, run_scenario
     from bondsmith.sim.nss_base import DEFAULT_VALUATION_DATE, sample_base_curve
 
@@ -531,6 +547,8 @@ def demo(
     ] = Path("data/sample"),
 ) -> None:
     """Run deterministic end-to-end smoke demo and print output SHA-256."""
+    from bondsmith.runner import run_folder
+
     report = run_folder(data_dir, Path("/tmp/bondsmith_demo_out"))
     table = Table(title="Bondsmith Smoke Summary")
     table.add_column("Metric", style="cyan")
@@ -574,6 +592,8 @@ def run(
     ] = False,
 ) -> None:
     """End-to-end deterministic run on data/sample (plus tests/bench) or custom --input folder."""
+    from bondsmith.runner import run_folder
+
     target_dir = input_dir if input_dir is not None else Path("data/sample")
     if not target_dir.is_dir():
         console.print(f"[red]Input directory not found:[/red] {target_dir}")

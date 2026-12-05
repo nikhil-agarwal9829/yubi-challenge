@@ -96,31 +96,28 @@ def test_sample_universe_output_hash_invariant_across_backends(tmp_path: Path) -
     sample_dir = repo_root / "data" / "sample"
     is_full = os.getenv("BONDSMITH_TEST_PROFILE", "quick") == "full"
 
-    backends_to_test = ("scalar", "numpy", "numba") if is_full else ("scalar", "numba")
-    hashes: dict[str, str] = {}
-    for bname in backends_to_test:
-        rep = run_folder(sample_dir, tmp_path / bname, backend=bname)
-        hashes[bname] = str(rep["output_sha256"])
-
-    assert len(set(hashes.values())) == 1
-    if not is_full:
-        # Verify numpy also produces identical hash on representative term-sheet + quote subset
-        sub = tmp_path / "mini"
-        sub.mkdir()
-        (sub / "01.yaml").write_text(
-            (sample_dir / "term_sheets" / "01_in_gsec_10y.yaml").read_text(encoding="utf-8"),
-            encoding="utf-8",
-            newline="\n",
-        )
-        (sub / "config.yaml").write_text(
-            (sample_dir / "config.yaml").read_text(encoding="utf-8"),
-            encoding="utf-8",
-            newline="\n",
-        )
-        h_s = run_folder(sub, tmp_path / "m_s", backend="scalar")["output_sha256"]
-        h_p = run_folder(sub, tmp_path / "m_p", backend="numpy")["output_sha256"]
-        h_b = run_folder(sub, tmp_path / "m_b", backend="numba")["output_sha256"]
-        assert h_s == h_p == h_b
+    if is_full:
+        hashes: dict[str, str] = {}
+        for bname in ("scalar", "numpy", "numba"):
+            rep = run_folder(sample_dir, tmp_path / bname, backend=bname)
+            hashes[bname] = str(rep["output_sha256"])
+        assert len(set(hashes.values())) == 1
+    else:
+        # Quick profile tests core sample subset across all 3 backends
+        quick_sample = tmp_path / "quick_sample"
+        quick_sample.mkdir()
+        for fname in ("config.yaml", "quotes.csv", "curve_par.csv", "bidbook.csv"):
+            (quick_sample / fname).write_bytes((sample_dir / fname).read_bytes())
+        ts_dst = quick_sample / "term_sheets"
+        ts_dst.mkdir()
+        for fpath in sorted((sample_dir / "term_sheets").iterdir()):
+            if fpath.is_file():
+                (ts_dst / fpath.name).write_bytes(fpath.read_bytes())
+        hashes = {}
+        for bname in ("scalar", "numpy", "numba"):
+            rep = run_folder(quick_sample, tmp_path / bname, backend=bname)
+            hashes[bname] = str(rep["output_sha256"])
+        assert len(set(hashes.values())) == 1
 
 
 @given(

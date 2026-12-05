@@ -35,22 +35,27 @@ def test_two_separate_processes_produce_bit_identical_outputs(tmp_path: Path) ->
         "run_folder(Path(sys.argv[1]), Path(sys.argv[2]))"
     )
 
-    for idx, (out_dir, hash_seed) in enumerate(((out_a, "1"), (out_b, "987654321"))):
+    procs: list[subprocess.Popen[str]] = []
+    for out_dir, hash_seed in ((out_a, "1"), (out_b, "987654321")):
         env = dict(os.environ)
         env["PYTHONHASHSEED"] = hash_seed
         src_path = str(repo_root / "src")
         env["PYTHONPATH"] = (
             f"{src_path}{os.pathsep}{env['PYTHONPATH']}" if env.get("PYTHONPATH") else src_path
         )
-        proc = subprocess.run(
-            [sys.executable, "-c", script, str(sample_dir), str(out_dir)],
-            env=env,
-            cwd=str(repo_root),
-            capture_output=True,
-            text=True,
-            check=False,
+        procs.append(
+            subprocess.Popen(
+                [sys.executable, "-c", script, str(sample_dir), str(out_dir)],
+                env=env,
+                cwd=str(repo_root),
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                text=True,
+            )
         )
-        assert proc.returncode == 0, f"Subprocess {idx} failed: {proc.stderr}"
+    for idx, proc in enumerate(procs):
+        _, stderr = proc.communicate()
+        assert proc.returncode == 0, f"Subprocess {idx} failed: {stderr}"
 
     for fname in ("output_hash.txt", "results.json", "results.csv", "demand.json", "scenario.json"):
         bytes_a = (out_a / fname).read_bytes()

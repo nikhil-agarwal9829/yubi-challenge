@@ -888,10 +888,11 @@ def run_smoke_benchmark(
     bk.price_batch(bonds_n, as_of, ytms=ytms_n, precomputed=batch_cold, compute_risk=False)
     cold_sec = max(1e-9, time.perf_counter() - t0)
 
-    # 2. Warm Kernel (precomputed SoA, 1 repeat with 10x sub-loop to stabilize sub-ms timer)
+    # 2. Warm Kernel (precomputed SoA, 1 repeat with 100x sub-loop to stabilize sub-ms timer)
     bk.price_batch(bonds_n, as_of, ytms=ytms_n, precomputed=batch_cold, compute_risk=False)
     bk.price_batch(bonds_n, as_of, ytms=ytms_n, precomputed=batch_cold, compute_risk=True)
-    sub_loops = 10
+    gc.collect()
+    sub_loops = 100
     t_p0 = time.perf_counter()
     for _ in range(sub_loops):
         bk.price_batch(bonds_n, as_of, ytms=ytms_n, precomputed=batch_cold, compute_risk=False)

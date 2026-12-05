@@ -1,14 +1,908 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="en">
 <head>
-  <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Bondsmith — Bond Pricing Engine</title>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Bondsmith — High-Precision Bond Pricing Engine</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="./vendor/fonts.css">
+  <link rel="stylesheet" href="./styles.css">
+  <script src="./vendor/chart.umd.min.js" defer></script>
+  <script src="./app.js" defer></script>
+  <script src="./vendor/alpine.min.js" defer></script>
 </head>
-<body>
-  <main>
-    <h1>Bondsmith</h1>
-    <p>Phase 1 skeleton active. Full dashboard ships in Phase 8.</p>
-  </main>
+<body x-data="bondsmithApp()">
+  <div class="app-shell">
+    <!-- Left Sidebar -->
+    <aside class="sidebar" aria-label="Primary Navigation">
+      <div class="brand">
+        <div class="brand-mark">B</div>
+        <div>
+          <div class="brand-title">Bondsmith</div>
+          <div class="brand-sub" x-text="'Fixed Income Engine · v' + (systemInfo?.version || '0.1.0')"></div>
+        </div>
+      </div>
+
+      <nav class="nav-group">
+        <div class="nav-section-label">Core Desk (P1)</div>
+        <button class="nav-btn" :class="{ active: page === 'pricer' }" @click="switchPage('pricer')">
+          <span>Pricer</span>
+          <span class="badge badge-accent" x-show="page === 'pricer'">●</span>
+        </button>
+        <button class="nav-btn" :class="{ active: page === 'batch' }" @click="switchPage('batch')">
+          <span>Batch Upload</span>
+          <span class="badge" x-show="batch.data" x-text="batch.data?.bonds_priced || ''"></span>
+        </button>
+
+        <div class="nav-section-label">Analytics &amp; Risk (P2)</div>
+        <button class="nav-btn" :class="{ active: page === 'curves' }" @click="switchPage('curves')">
+          <span>Market &amp; Curves</span>
+        </button>
+        <button class="nav-btn" :class="{ active: page === 'scenarios' }" @click="switchPage('scenarios')">
+          <span>Scenarios</span>
+        </button>
+        <button class="nav-btn" :class="{ active: page === 'demand' }" @click="switchPage('demand')">
+          <span>Demand</span>
+        </button>
+
+        <div class="nav-section-label">Operations</div>
+        <button class="nav-btn" :class="{ active: page === 'system' }" @click="switchPage('system')">
+          <span>System</span>
+        </button>
+      </nav>
+
+      <div class="sidebar-footer">
+        <button class="btn btn-sm" @click="toggleTheme()" aria-label="Toggle Light/Dark Theme">
+          <span x-text="theme === 'dark' ? 'Switch to Light Mode' : 'Switch to Dark Mode'"></span>
+        </button>
+        <a class="btn btn-sm" href="/docs" target="_blank" rel="noopener">OpenAPI Docs (/docs)</a>
+      </div>
+    </aside>
+
+    <!-- Main Content -->
+    <div class="main">
+      <header class="topbar">
+        <div>
+          <h1 class="page-title" x-text="({
+            pricer: 'Single-Bond Pricer & Cash-Flow Inspector',
+            batch: 'Schema-Tolerant Batch Ingestion & Pricing',
+            curves: 'Market Yield Curves, NSS Fit & Z-Spread',
+            scenarios: 'Portfolio Curve-Shock Scenarios',
+            demand: 'Primary Issuance Demand & Clearing Elasticity',
+            system: 'Engine Status, QuantLib Parity & Benchmarks',
+          })[page]"></h1>
+          <p class="page-subtitle">Deterministic fixed-income valuation · Zero client-side financial math</p>
+        </div>
+        <div class="btn-row">
+          <span class="badge badge-ok" x-show="systemInfo">
+            <span x-text="'Default Backend: ' + (systemInfo?.active_batch_backend || 'numba')"></span>
+          </span>
+          <span class="badge badge-accent" x-show="loading">Calculating…</span>
+        </div>
+      </header>
+
+      <main class="content">
+        <!-- RFC 7807 Problem+JSON Error Banner -->
+        <template x-if="error">
+          <div class="alert alert-error" role="alert">
+            <div style="font-weight: 600;" x-text="error.title + ' — ' + error.detail"></div>
+            <template x-if="error.errors && error.errors.length">
+              <ul style="margin: 6px 0 0 18px; padding: 0;">
+                <template x-for="err in error.errors" :key="err.field + err.message">
+                  <li class="mono" style="font-size: 12px;" x-text="err.field + ': ' + err.message"></li>
+                </template>
+              </ul>
+            </template>
+          </div>
+        </template>
+
+        <!-- ==================== PAGE 1: PRICER ==================== -->
+        <section x-show="page === 'pricer'">
+          <div class="grid-split">
+            <!-- Left Form Panel -->
+            <div class="card">
+              <div class="card-header">
+                <h2 class="card-title">Term Sheet &amp; Quote</h2>
+                <div class="seg-group">
+                  <button class="seg-btn" :class="{ active: pricer.inputFormat === 'form' }" @click="pricer.inputFormat = 'form'">Form</button>
+                  <button class="seg-btn" :class="{ active: pricer.inputFormat === 'json' }" @click="syncFormToJson(); pricer.inputFormat = 'json'">JSON</button>
+                </div>
+              </div>
+
+              <div class="form-grid" style="margin-bottom: 12px;">
+                <div class="form-field">
+                  <label>Load Sample Instrument</label>
+                  <select x-model="pricer.selectedSampleIdx" @change="loadSampleBond($event.target.value)">
+                    <template x-for="(s, idx) in samples" :key="s.label">
+                      <option :value="idx" x-text="s.label"></option>
+                    </template>
+                  </select>
+                </div>
+                <div class="form-field">
+                  <label>Market Preset</label>
+                  <select x-model="pricer.form.preset" @change="applyPresetName($event.target.value)">
+                    <option value="">Custom</option>
+                    <template x-for="p in presets" :key="p.name">
+                      <option :value="p.name" x-text="p.name + ' (' + p.currency + ')'"></option>
+                    </template>
+                  </select>
+                </div>
+              </div>
+
+              <div x-show="pricer.inputFormat === 'form'" class="form-grid">
+                <div class="form-field">
+                  <label>Bond ID</label>
+                  <input type="text" x-model="pricer.form.bond_id">
+                </div>
+                <div class="form-field">
+                  <label>Settlement Date</label>
+                  <input type="date" x-model="pricer.settlement_date">
+                </div>
+                <div class="form-field">
+                  <label>Issue Date</label>
+                  <input type="date" x-model="pricer.form.issue_date">
+                </div>
+                <div class="form-field">
+                  <label>Maturity Date</label>
+                  <input type="date" x-model="pricer.form.maturity_date">
+                </div>
+                <div class="form-field">
+                  <label>Coupon (%)</label>
+                  <input type="number" step="0.01" x-model.number="pricer.form.coupon_rate_pct">
+                </div>
+                <div class="form-field">
+                  <label>Frequency</label>
+                  <select x-model.number="pricer.form.frequency">
+                    <option :value="0">0 (Zero / T-Bill)</option>
+                    <option :value="1">1 (Annual)</option>
+                    <option :value="2">2 (Semi-Annual)</option>
+                    <option :value="4">4 (Quarterly)</option>
+                    <option :value="12">12 (Monthly)</option>
+                  </select>
+                </div>
+                <div class="form-field">
+                  <label>Day Count</label>
+                  <select x-model="pricer.form.day_count">
+                    <template x-for="dc in conventions.day_counts" :key="dc">
+                      <option :value="dc" x-text="dc"></option>
+                    </template>
+                  </select>
+                </div>
+                <div class="form-field">
+                  <label>Business Day Rule</label>
+                  <select x-model="pricer.form.business_day_convention">
+                    <template x-for="bdc in conventions.business_day_conventions" :key="bdc">
+                      <option :value="bdc" x-text="bdc"></option>
+                    </template>
+                  </select>
+                </div>
+                <div class="form-field">
+                  <label>Holiday Calendar</label>
+                  <select x-model="pricer.form.calendar">
+                    <template x-for="cal in conventions.calendars" :key="cal">
+                      <option :value="cal" x-text="cal"></option>
+                    </template>
+                  </select>
+                </div>
+                <div class="form-field">
+                  <label>Pricing Backend</label>
+                  <select x-model="pricer.backend">
+                    <template x-for="bk in conventions.backends" :key="bk">
+                      <option :value="bk" x-text="bk"></option>
+                    </template>
+                  </select>
+                </div>
+              </div>
+
+              <div x-show="pricer.inputFormat === 'json'" class="form-field">
+                <label>Canonical TermSheet JSON</label>
+                <textarea class="code-input" x-model="pricer.rawJsonText"></textarea>
+              </div>
+
+              <hr style="border: none; border-top: 1px solid var(--border); margin: 14px 0;">
+
+              <div class="form-field" style="margin-bottom: 10px;">
+                <label>Quote Input Mode</label>
+                <div class="seg-group" style="width: 100%; justify-content: space-between;">
+                  <button class="seg-btn" :class="{ active: pricer.quoteMode === 'ytm' }" @click="pricer.quoteMode = 'ytm'">Yield</button>
+                  <button class="seg-btn" :class="{ active: pricer.quoteMode === 'clean_price' }" @click="pricer.quoteMode = 'clean_price'">Clean Px</button>
+                  <button class="seg-btn" :class="{ active: pricer.quoteMode === 'dirty_price' }" @click="pricer.quoteMode = 'dirty_price'">Dirty Px</button>
+                  <button class="seg-btn" :class="{ active: pricer.quoteMode === 'curve' }" @click="pricer.quoteMode = 'curve'">Curve</button>
+                </div>
+              </div>
+
+              <div class="form-grid" style="margin-bottom: 14px;">
+                <div class="form-field full" x-show="pricer.quoteMode === 'ytm'">
+                  <label>Yield to Maturity (%)</label>
+                  <input type="number" step="0.005" x-model.number="pricer.ytm_pct">
+                </div>
+                <div class="form-field full" x-show="pricer.quoteMode === 'clean_price'">
+                  <label>Clean Price (per 100 Face)</label>
+                  <input type="number" step="0.01" x-model.number="pricer.clean_price">
+                </div>
+                <div class="form-field full" x-show="pricer.quoteMode === 'dirty_price'">
+                  <label>Dirty Price (per 100 Face)</label>
+                  <input type="number" step="0.01" x-model.number="pricer.dirty_price">
+                </div>
+                <div class="form-field full" x-show="pricer.quoteMode === 'curve'">
+                  <label>Spread over Zero Curve (bps)</label>
+                  <input type="number" step="1" x-model.number="pricer.spread_bps">
+                </div>
+              </div>
+
+              <button class="btn btn-primary" style="width: 100%;" :disabled="loading" @click="runPricer()">
+                Price Bond
+              </button>
+            </div>
+
+            <!-- Right Analytics Panel -->
+            <div>
+              <div class="kpi-grid" x-show="pricer.result">
+                <div class="kpi-card">
+                  <div class="kpi-label">Clean Price</div>
+                  <div class="kpi-value mono" x-text="fmt(pricer.result?.clean_price, 6)"></div>
+                  <div class="kpi-sub" x-text="'Backend: ' + (pricer.result?.backend_used || '')"></div>
+                </div>
+                <div class="kpi-card">
+                  <div class="kpi-label">Dirty Price</div>
+                  <div class="kpi-value mono" x-text="fmt(pricer.result?.dirty_price, 6)"></div>
+                  <div class="kpi-sub" x-text="'Settle: ' + (pricer.result?.settlement_date || '')"></div>
+                </div>
+                <div class="kpi-card">
+                  <div class="kpi-label">Accrued Interest</div>
+                  <div class="kpi-value mono" x-text="fmt(pricer.result?.accrued_interest, 6)"></div>
+                  <div class="kpi-sub" x-text="'Source: ' + (pricer.result?.quote_source || 'model')"></div>
+                </div>
+                <div class="kpi-card">
+                  <div class="kpi-label">YTM</div>
+                  <div class="kpi-value mono" x-text="fmtPct(pricer.result?.ytm, 4)"></div>
+                  <div class="kpi-sub">Annualised compounding</div>
+                </div>
+                <div class="kpi-card">
+                  <div class="kpi-label">Mod. Duration</div>
+                  <div class="kpi-value mono" x-text="fmt(pricer.result?.modified_duration, 4)"></div>
+                  <div class="kpi-sub" x-text="'MacDur: ' + fmt(pricer.result?.macaulay_duration, 4)"></div>
+                </div>
+                <div class="kpi-card">
+                  <div class="kpi-label">Convexity</div>
+                  <div class="kpi-value mono" x-text="fmt(pricer.result?.convexity, 4)"></div>
+                  <div class="kpi-sub">Second-order price curvature</div>
+                </div>
+                <div class="kpi-card">
+                  <div class="kpi-label">DV01</div>
+                  <div class="kpi-value mono" x-text="fmt(pricer.result?.dv01, 6)"></div>
+                  <div class="kpi-sub">Price move per +1 bp</div>
+                </div>
+                <div class="kpi-card">
+                  <div class="kpi-label">Yield Elasticity</div>
+                  <div class="kpi-value mono" x-text="fmt(pricer.result?.yield_elasticity, 4)"></div>
+                  <div class="kpi-sub">(% price / % yield)</div>
+                </div>
+              </div>
+
+              <div class="card">
+                <div class="card-header">
+                  <h2 class="card-title">Price–Yield Curve</h2>
+                  <span class="badge badge-accent" x-show="pricer.result" x-text="'Current YTM: ' + fmtPct(pricer.result?.ytm, 4)"></span>
+                </div>
+                <div class="chart-box">
+                  <canvas id="pricerChart"></canvas>
+                </div>
+              </div>
+
+              <div class="card">
+                <div class="card-header">
+                  <h2 class="card-title">Cash-Flow Schedule</h2>
+                  <span class="badge" x-text="(pricer.result?.cashflows?.length || 0) + ' Periods'"></span>
+                </div>
+                <div class="table-wrap" x-show="pricer.result?.cashflows?.length">
+                  <table>
+                    <thead>
+                      <tr>
+                        <th class="num">#</th>
+                        <th>Start</th>
+                        <th>End</th>
+                        <th>Pay Date</th>
+                        <th class="num">DCF</th>
+                        <th class="num">Coupon</th>
+                        <th class="num">Principal</th>
+                        <th class="num">DF</th>
+                        <th class="num">PV</th>
+                        <th>Flags</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      <template x-for="cf in (pricer.result?.cashflows || [])" :key="cf.period_index">
+                        <tr>
+                          <td class="num" x-text="cf.period_index"></td>
+                          <td class="mono nowrap" x-text="cf.accrual_start"></td>
+                          <td class="mono nowrap" x-text="cf.accrual_end"></td>
+                          <td class="mono nowrap" x-text="cf.payment_date"></td>
+                          <td class="num" x-text="fmt(cf.dcf, 4)"></td>
+                          <td class="num" x-text="fmt(cf.coupon_amount, 4)"></td>
+                          <td class="num" x-text="fmt(cf.principal_amount, 2)"></td>
+                          <td class="num" x-text="fmt(cf.discount_factor, 5)"></td>
+                          <td class="num" x-text="fmt(cf.pv, 4)"></td>
+                          <td class="nowrap">
+                            <span class="badge badge-warn" x-show="cf.is_ex_dividend">EX-DIV</span>
+                            <span class="badge badge-accent" x-show="cf.is_stub">STUB</span>
+                          </td>
+                        </tr>
+                      </template>
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- ==================== PAGE 2: BATCH UPLOAD ==================== -->
+        <section x-show="page === 'batch'">
+          <div class="card">
+            <div class="card-header">
+              <h2 class="card-title">Upload Messy / Heterogeneous Term Sheets</h2>
+              <button class="btn btn-primary btn-sm" @click="runSampleBatchCsv()" :disabled="loading">
+                Run Demo Mixed CSV
+              </button>
+            </div>
+
+            <div class="dropzone"
+                 :class="{ dragging: batch.dragging }"
+                 @dragover.prevent="batch.dragging = true"
+                 @dragleave.prevent="batch.dragging = false"
+                 @drop.prevent="batch.dragging = false; handleBatchFiles($event.dataTransfer.files)"
+                 @click="$refs.batchFileInput.click()">
+              <input type="file" x-ref="batchFileInput" accept=".csv,.tsv,.json,.jsonl,.yaml,.yml,.xlsx" style="display:none" @change="handleBatchFiles($event.target.files)">
+              <div style="font-weight: 600;">Drop CSV, TSV, JSON, JSONL, YAML, or XLSX here — or click to browse</div>
+              <div style="color: var(--text-subtle); font-size: 12px; margin-top: 4px;" x-text="batch.fileName ? ('Selected: ' + batch.fileName) : 'Supports aliased headers, %, bp, Indian lakh/crore amounts &amp; auto-quarantine'"></div>
+            </div>
+
+            <div class="form-grid" style="margin-top: 14px; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));">
+              <div class="form-field">
+                <label>Settlement Date</label>
+                <input type="date" x-model="batch.settle">
+              </div>
+              <div class="form-field">
+                <label>Fallback Yield (%)</label>
+                <input type="number" step="0.05" x-model.number="batch.default_yield_pct">
+              </div>
+              <div class="form-field">
+                <label>Rate Unit</label>
+                <select x-model="batch.rate_unit">
+                  <option value="auto">auto (infer per column)</option>
+                  <option value="percent">percent</option>
+                  <option value="decimal">decimal</option>
+                  <option value="bps">bps</option>
+                </select>
+              </div>
+              <div class="form-field">
+                <label>Backend</label>
+                <select x-model="batch.backend">
+                  <template x-for="bk in conventions.backends" :key="bk">
+                    <option :value="bk" x-text="bk"></option>
+                  </template>
+                </select>
+              </div>
+              <div class="form-field" style="justify-content: flex-end;">
+                <button class="btn btn-primary" :disabled="loading || !batch.selectedFile" @click="runBatchUpload()">Re-Run Batch</button>
+              </div>
+            </div>
+          </div>
+
+          <template x-if="batch.data">
+            <div style="margin-top: 18px;">
+              <div class="kpi-grid">
+                <div class="kpi-card">
+                  <div class="kpi-label">Rows Read / Accepted</div>
+                  <div class="kpi-value mono" x-text="batch.data.report.rows_accepted + ' / ' + batch.data.report.rows_read"></div>
+                  <div class="kpi-sub" x-text="'Format: ' + batch.data.report.format_detected + ' (' + batch.data.report.record_kind + ')'"></div>
+                </div>
+                <div class="kpi-card">
+                  <div class="kpi-label">Quarantined Rows</div>
+                  <div class="kpi-value mono" x-text="batch.data.report.rows_quarantined"></div>
+                  <div class="kpi-sub">Rejected cleanly without crash</div>
+                </div>
+                <div class="kpi-card">
+                  <div class="kpi-label">Throughput</div>
+                  <div class="kpi-value mono" x-text="Math.round(batch.data.throughput_bps).toLocaleString() + ' bonds/s'"></div>
+                  <div class="kpi-sub" x-text="'Elapsed: ' + fmt(batch.data.elapsed_ms, 2) + ' ms · ' + batch.data.backend_used"></div>
+                </div>
+                <div class="kpi-card">
+                  <div class="kpi-label">Output SHA-256</div>
+                  <div class="kpi-value mono" style="font-size: 13px;" x-text="batch.data.output_sha256.slice(0, 18) + '…'"></div>
+                  <div class="kpi-sub">Backend-invariant hash</div>
+                </div>
+              </div>
+
+              <!-- Ingestion Report Drawer -->
+              <div class="card">
+                <button class="drawer-toggle" @click="batch.reportOpen = !batch.reportOpen">
+                  <span>Ingestion Report Details (Mapping, Conversions, Defaults, Quarantines)</span>
+                  <span class="badge" x-text="batch.reportOpen ? 'Collapse' : 'Expand'"></span>
+                </button>
+                <div x-show="batch.reportOpen" style="margin-top: 14px;">
+                  <div class="grid-2">
+                    <div>
+                      <div style="font-weight: 600; font-size: 12.5px; margin-bottom: 6px;">Column Mapping</div>
+                      <div class="table-wrap">
+                        <table>
+                          <thead><tr><th>Raw Header</th><th>Canonical Field</th></tr></thead>
+                          <tbody>
+                            <template x-for="[rawH, canonF] in Object.entries(batch.data.report.column_mapping || {})" :key="rawH">
+                              <tr><td class="mono" x-text="rawH"></td><td class="mono" x-text="canonF"></td></tr>
+                            </template>
+                          </tbody>
+                        </table>
+                      </div>
+                    </div>
+                    <div>
+                      <div style="font-weight: 600; font-size: 12.5px; margin-bottom: 6px;">Ignored Fields, Defaults &amp; Conversions</div>
+                      <div style="margin-bottom: 8px;">
+                        <span class="badge">Ignored:</span>
+                        <template x-for="f in (batch.data.report.ignored_fields || [])" :key="f">
+                          <span class="badge badge-warn" style="margin-left: 4px;" x-text="f"></span>
+                        </template>
+                        <span x-show="!(batch.data.report.ignored_fields || []).length" style="color: var(--text-subtle); font-size: 12px;"> None</span>
+                      </div>
+                      <div style="margin-bottom: 8px; font-size: 12px;" x-show="Object.keys(batch.data.report.defaults_applied || {}).length">
+                        <div style="margin-bottom: 4px;"><strong>Defaults Applied:</strong></div>
+                        <div class="btn-row">
+                          <template x-for="[dField, dCount] in Object.entries(batch.data.report.defaults_applied || {})" :key="dField">
+                            <span class="badge mono" x-text="dField + ': ' + dCount"></span>
+                          </template>
+                        </div>
+                      </div>
+                      <div style="font-size: 12px; overflow-wrap: anywhere;" x-show="(batch.data.report.conversions || []).length">
+                        <div style="margin-bottom: 4px;"><strong>Normalisations:</strong></div>
+                        <template x-for="(c, cIdx) in (batch.data.report.conversions || []).slice(0, 6)" :key="cIdx">
+                          <div class="mono" style="font-size: 11.5px; color: var(--text-muted);" x-text="(c.row_number ? 'Row ' + c.row_number + ' · ' : '') + (c.field || 'column') + ': ' + (c.detail || '')"></div>
+                        </template>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div style="margin-top: 14px;" x-show="(batch.data.report.quarantined_rows || []).length">
+                    <div style="font-weight: 600; font-size: 12.5px; margin-bottom: 6px;">Quarantined Rows</div>
+                    <div class="table-wrap">
+                      <table>
+                        <thead><tr><th class="num">Row</th><th>Stage</th><th>Reasons</th></tr></thead>
+                        <tbody>
+                          <template x-for="q in batch.data.report.quarantined_rows" :key="q.row_number">
+                            <tr>
+                              <td class="num" x-text="q.row_number"></td>
+                              <td class="mono" x-text="q.stage"></td>
+                              <td style="color: var(--danger);" x-text="(q.reasons || []).join('; ')"></td>
+                            </tr>
+                          </template>
+                        </tbody>
+                      </table>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <!-- Searchable / Sortable Results Table -->
+              <div class="card">
+                <div class="card-header">
+                  <h2 class="card-title">Priced Portfolio Results</h2>
+                  <div class="btn-row">
+                    <input type="search" placeholder="Search bond_id…" x-model="batch.search" @input="batch.pageIdx = 0" style="width: 180px;">
+                    <button class="btn btn-sm" @click="downloadBatch('csv')">Download CSV</button>
+                    <button class="btn btn-sm" @click="downloadBatch('json')">Download JSON</button>
+                  </div>
+                </div>
+                <div class="table-wrap">
+                  <table>
+                    <thead>
+                      <tr>
+                        <th class="sortable" @click="sortBatchBy('bond_id')">Bond ID</th>
+                        <th>Settle</th>
+                        <th class="num sortable" @click="sortBatchBy('clean_price')">Clean</th>
+                        <th class="num sortable" @click="sortBatchBy('dirty_price')">Dirty</th>
+                        <th class="num">Accrued</th>
+                        <th class="num sortable" @click="sortBatchBy('ytm')">YTM (%)</th>
+                        <th class="num sortable" @click="sortBatchBy('modified_duration')">ModDur</th>
+                        <th class="num sortable" @click="sortBatchBy('dv01')">DV01</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      <template x-for="r in pagedBatchRows()" :key="r.bond_id">
+                        <tr>
+                          <td class="mono" x-text="r.bond_id"></td>
+                          <td class="mono" x-text="r.settlement_date"></td>
+                          <td class="num" x-text="fmt(r.clean_price, 6)"></td>
+                          <td class="num" x-text="fmt(r.dirty_price, 6)"></td>
+                          <td class="num" x-text="fmt(r.accrued_interest, 6)"></td>
+                          <td class="num" x-text="fmtPct(r.ytm, 4)"></td>
+                          <td class="num" x-text="fmt(r.modified_duration, 4)"></td>
+                          <td class="num" x-text="fmt(r.dv01, 6)"></td>
+                        </tr>
+                      </template>
+                    </tbody>
+                  </table>
+                </div>
+                <div class="btn-row" style="justify-content: space-between; margin-top: 12px;" x-show="filteredBatchRows().length > batch.pageSize">
+                  <span style="font-size: 12px; color: var(--text-muted);" x-text="'Showing ' + pagedBatchRows().length + ' of ' + filteredBatchRows().length + ' rows'"></span>
+                  <div class="btn-row">
+                    <button class="btn btn-sm" :disabled="batch.pageIdx === 0" @click="batch.pageIdx--">Prev</button>
+                    <button class="btn btn-sm" :disabled="(batch.pageIdx + 1) * batch.pageSize >= filteredBatchRows().length" @click="batch.pageIdx++">Next</button>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </template>
+        </section>
+
+        <!-- ==================== PAGE 3: MARKET & CURVES ==================== -->
+        <section x-show="page === 'curves'">
+          <div class="grid-split">
+            <div class="card">
+              <div class="card-header">
+                <h2 class="card-title">Curve Configuration</h2>
+              </div>
+              <div class="form-grid" style="margin-bottom: 12px;">
+                <div class="form-field">
+                  <label>As-Of Date</label>
+                  <input type="date" x-model="curves.as_of_date">
+                </div>
+                <div class="form-field">
+                  <label>Interpolation</label>
+                  <select x-model="curves.interpolation">
+                    <template x-for="interp in conventions.interpolations" :key="interp">
+                      <option :value="interp" x-text="interp"></option>
+                    </template>
+                  </select>
+                </div>
+                <div class="form-field full">
+                  <label><input type="checkbox" style="width: auto;" x-model="curves.useCustomCsv"> Supply custom (tenor, par_yield %) pairs</label>
+                </div>
+                <div class="form-field full" x-show="curves.useCustomCsv">
+                  <textarea class="code-input" style="min-height: 130px;" x-model="curves.customPointsText"></textarea>
+                </div>
+              </div>
+              <button class="btn btn-primary" style="width: 100%;" :disabled="loading" @click="runCurves()">Bootstrap Zero Curve &amp; Fit NSS</button>
+
+              <hr style="border: none; border-top: 1px solid var(--border); margin: 16px 0;">
+              <h3 class="card-title" style="margin-bottom: 10px;">Z-Spread Solver (Active Pricer Bond)</h3>
+              <div class="form-grid">
+                <div class="form-field">
+                  <label>Clean Price</label>
+                  <input type="number" step="0.01" x-model.number="curves.zspreadClean">
+                </div>
+                <div class="form-field" style="justify-content: flex-end;">
+                  <button class="btn" :disabled="loading || !curves.data" @click="solveCurveZSpread()">Solve Z-Spread</button>
+                </div>
+              </div>
+              <div class="kpi-card" style="margin-top: 12px;" x-show="curves.zspreadRes">
+                <div class="kpi-label">Solved Z-Spread</div>
+                <div class="kpi-value mono" x-text="fmt(curves.zspreadRes?.z_spread_bps, 2) + ' bps'"></div>
+                <div class="kpi-sub" x-text="'Implied YTM: ' + fmtPct(curves.zspreadRes?.implied_ytm, 4)"></div>
+              </div>
+            </div>
+
+            <div>
+              <div class="card">
+                <div class="card-header">
+                  <h2 class="card-title">Par Yield vs Zero Curve vs Nelson-Siegel-Svensson</h2>
+                  <span class="badge badge-accent" x-show="curves.data?.nss" x-text="'NSS RMSE: ' + fmt(curves.data?.nss?.rmse_bps, 2) + ' bp'"></span>
+                </div>
+                <div class="chart-box">
+                  <canvas id="curvesChart"></canvas>
+                </div>
+              </div>
+
+              <div class="card">
+                <div class="card-header"><h2 class="card-title">Bootstrapped Curve Grid</h2></div>
+                <div class="table-wrap" x-show="curves.data">
+                  <table>
+                    <thead>
+                      <tr>
+                        <th class="num">Tenor (Y)</th>
+                        <th class="num">Zero Rate (%)</th>
+                        <th class="num">Discount Factor</th>
+                        <th class="num">NSS Fit Zero (%)</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      <template x-for="g in (curves.data?.grid || [])" :key="g.tenor_years">
+                        <tr>
+                          <td class="num" x-text="fmt(g.tenor_years, 2)"></td>
+                          <td class="num" x-text="fmtPct(g.zero_rate, 4)"></td>
+                          <td class="num" x-text="fmt(g.discount_factor, 6)"></td>
+                          <td class="num" x-text="fmtPct(g.nss_zero_rate, 4)"></td>
+                        </tr>
+                      </template>
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- ==================== PAGE 4: SCENARIOS ==================== -->
+        <section x-show="page === 'scenarios'">
+          <div class="card">
+            <div class="card-header">
+              <h2 class="card-title">Curve Shock Specification (Sample Multi-Preset Portfolio)</h2>
+              <span class="badge badge-accent mono" x-text="scenarios.shockSpec"></span>
+            </div>
+            <div class="form-grid" style="align-items: center;">
+              <div class="form-field">
+                <label>Parallel Shock Slider (-300 to +300 bp): <strong class="mono" x-text="scenarios.sliderBp + ' bp'"></strong></label>
+                <input type="range" min="-300" max="300" step="25" x-model.number="scenarios.sliderBp" @change="onScenarioSlider()">
+              </div>
+              <div class="form-field">
+                <label>Preset Scenario Shocks</label>
+                <div class="btn-row">
+                  <button class="btn btn-sm" @click="runScenarios('0bp')">0bp</button>
+                  <button class="btn btn-sm" @click="runScenarios('+100bp')">+100bp</button>
+                  <button class="btn btn-sm" @click="runScenarios('-100bp')">-100bp</button>
+                  <button class="btn btn-sm" @click="runScenarios('steepener')">Steepener</button>
+                  <button class="btn btn-sm" @click="runScenarios('flattener')">Flattener</button>
+                  <button class="btn btn-sm" @click="runScenarios('butterfly')">Butterfly</button>
+                  <button class="btn btn-sm" @click="runScenarios('spread:+150bp')">Spread +150bp</button>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div x-show="scenarios.data" style="margin-top: 18px;">
+            <div class="kpi-grid">
+              <div class="kpi-card">
+                <div class="kpi-label">Base Portfolio PV</div>
+                <div class="kpi-value mono" x-text="fmt(scenarios.data?.base_portfolio_pv, 4)"></div>
+              </div>
+              <div class="kpi-card">
+                <div class="kpi-label">Shocked Portfolio PV</div>
+                <div class="kpi-value mono" x-text="fmt(scenarios.data?.shocked_portfolio_pv, 4)"></div>
+              </div>
+              <div class="kpi-card">
+                <div class="kpi-label">Full Revaluation P&amp;L</div>
+                <div class="kpi-value mono" x-text="fmt(scenarios.data?.pnl_full_reval, 4)"></div>
+              </div>
+              <div class="kpi-card">
+                <div class="kpi-label">Dur+Conv Approx P&amp;L</div>
+                <div class="kpi-value mono" x-text="fmt(scenarios.data?.pnl_dur_conv_approx, 4)"></div>
+              </div>
+              <div class="kpi-card">
+                <div class="kpi-label">Residual Error O(dy^3)</div>
+                <div class="kpi-value mono" x-text="fmt(scenarios.data?.approx_error, 6)"></div>
+              </div>
+            </div>
+
+            <div class="grid-2">
+              <div class="card">
+                <div class="card-header"><h2 class="card-title">Full Reval vs Duration+Convexity P&amp;L</h2></div>
+                <div class="chart-box"><canvas id="scenarioChart"></canvas></div>
+              </div>
+              <div class="card">
+                <div class="card-header"><h2 class="card-title">Per-Bond Scenario Impact</h2></div>
+                <div class="table-wrap">
+                  <table>
+                    <thead>
+                      <tr>
+                        <th>Bond ID</th>
+                        <th class="num">Base PV</th>
+                        <th class="num">Shocked PV</th>
+                        <th class="num">Full Reval</th>
+                        <th class="num">Dur+Conv</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      <template x-for="b in (scenarios.data?.bond_impacts || [])" :key="b.bond_id">
+                        <tr>
+                          <td class="mono" x-text="b.bond_id"></td>
+                          <td class="num" x-text="fmt(b.base_pv, 4)"></td>
+                          <td class="num" x-text="fmt(b.shocked_pv, 4)"></td>
+                          <td class="num" x-text="fmt(b.pnl_full_reval, 4)"></td>
+                          <td class="num" x-text="fmt(b.pnl_dur_conv_approx, 4)"></td>
+                        </tr>
+                      </template>
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- ==================== PAGE 5: DEMAND ==================== -->
+        <section x-show="page === 'demand'">
+          <div class="card">
+            <div class="card-header">
+              <h2 class="card-title">Primary Issuance Auction &amp; Demand Elasticity</h2>
+              <div class="btn-row">
+                <label class="btn btn-sm" style="margin: 0; cursor: pointer;">
+                  Upload Bid Book
+                  <input type="file" accept=".csv,.json,.yaml,.xlsx" style="display:none" @change="uploadDemandFile($event)">
+                </label>
+                <button class="btn btn-primary btn-sm" @click="simulateDemand()" :disabled="loading">Simulate GOI 2036 Bid Book</button>
+              </div>
+            </div>
+            <div class="form-grid" style="grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));">
+              <div class="form-field">
+                <label>Issue Size</label>
+                <input type="number" step="100" min="100" x-model.number="demand.issue_size">
+              </div>
+              <div class="form-field">
+                <label>Auction Mode</label>
+                <select x-model="demand.mode">
+                  <option value="uniform">uniform (cut-off clearing)</option>
+                  <option value="discriminatory">discriminatory (pay-as-bid)</option>
+                </select>
+              </div>
+              <div class="form-field">
+                <label>Arc Window (bps)</label>
+                <select x-model.number="demand.arc_window_bps">
+                  <option :value="5">+-5 bp</option>
+                  <option :value="10">+-10 bp</option>
+                  <option :value="25">+-25 bp</option>
+                </select>
+              </div>
+              <div class="form-field" style="justify-content: flex-end;">
+                <button class="btn btn-primary" :disabled="loading" @click="runDemand()">Clear Auction</button>
+              </div>
+            </div>
+          </div>
+
+          <div x-show="demand.data" style="margin-top: 18px;">
+            <div class="kpi-grid">
+              <div class="kpi-card">
+                <div class="kpi-label">Clearing Yield</div>
+                <div class="kpi-value mono" x-text="fmtPct(demand.data?.clearing_yield, 4)"></div>
+                <div class="kpi-sub" x-text="'Mode: ' + (demand.data?.auction_mode || '')"></div>
+              </div>
+              <div class="kpi-card">
+                <div class="kpi-label">Clearing Price</div>
+                <div class="kpi-value mono" x-text="fmt(demand.data?.clearing_price, 6)"></div>
+              </div>
+              <div class="kpi-card">
+                <div class="kpi-label">Bid-to-Cover</div>
+                <div class="kpi-value mono" x-text="fmt(demand.data?.bid_to_cover, 4) + 'x'"></div>
+                <div class="kpi-sub" x-text="'Total Bids: ' + fmt(demand.data?.total_bid_quantity, 1)"></div>
+              </div>
+              <div class="kpi-card">
+                <div class="kpi-label">Arc Elasticity</div>
+                <div class="kpi-value mono" x-text="fmt(demand.data?.arc_elasticity, 2)"></div>
+                <div class="kpi-sub" x-text="'Window: +-' + (demand.data?.arc_window_bps || 10) + ' bp'"></div>
+              </div>
+              <div class="kpi-card">
+                <div class="kpi-label">Point Elasticity (PCHIP)</div>
+                <div class="kpi-value mono" x-text="fmt(demand.data?.point_elasticity, 2)"></div>
+              </div>
+              <div class="kpi-card">
+                <div class="kpi-label">Demand Sensitivity</div>
+                <div class="kpi-value mono" x-text="fmt(demand.data?.demand_per_bp, 2) + ' /bp'"></div>
+              </div>
+            </div>
+
+            <div class="grid-2">
+              <div class="card">
+                <div class="card-header"><h2 class="card-title">Aggregate Cumulative Demand Schedule</h2></div>
+                <div class="chart-box"><canvas id="demandChart"></canvas></div>
+              </div>
+              <div class="card">
+                <div class="card-header"><h2 class="card-title">Top Investor Allocations</h2></div>
+                <div class="table-wrap">
+                  <table>
+                    <thead>
+                      <tr>
+                        <th>Investor</th>
+                        <th class="num">Bid Qty</th>
+                        <th class="num">Allocated</th>
+                        <th class="num">Clearing Price</th>
+                        <th class="num">Yield (%)</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      <template x-for="a in (demand.data?.allocations || []).slice(0, 12)" :key="a.investor_id + '-' + a.bid_quantity">
+                        <tr>
+                          <td class="mono" x-text="a.investor_id"></td>
+                          <td class="num" x-text="fmt(a.bid_quantity, 2)"></td>
+                          <td class="num" x-text="fmt(a.allocated_quantity, 2)"></td>
+                          <td class="num" x-text="fmt(a.clearing_price, 6)"></td>
+                          <td class="num" x-text="fmtPct(a.clearing_yield, 4)"></td>
+                        </tr>
+                      </template>
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- ==================== PAGE 6: SYSTEM ==================== -->
+        <section x-show="page === 'system'">
+          <div class="kpi-grid" x-show="systemInfo">
+            <div class="kpi-card">
+              <div class="kpi-label">Engine Version</div>
+              <div class="kpi-value mono" x-text="systemInfo?.version"></div>
+              <div class="kpi-sub" x-text="'Git SHA: ' + (systemInfo?.git_sha || 'container build')"></div>
+            </div>
+            <div class="kpi-card">
+              <div class="kpi-label">Batch Backend</div>
+              <div class="kpi-value mono" x-text="systemInfo?.active_batch_backend"></div>
+              <div class="kpi-sub" x-text="'Available: ' + (systemInfo?.backends || []).join(', ')"></div>
+            </div>
+            <div class="kpi-card">
+              <div class="kpi-label">Upload / Row Limits</div>
+              <div class="kpi-value mono" x-text="Math.round((systemInfo?.max_upload_bytes || 0) / 1048576) + ' MB'"></div>
+              <div class="kpi-sub" x-text="'Max rows: ' + Number(systemInfo?.max_batch_rows || 0).toLocaleString()"></div>
+            </div>
+            <div class="kpi-card">
+              <div class="kpi-label">OpenAPI Spec</div>
+              <div class="kpi-value"><a href="/docs" target="_blank" rel="noopener" style="color: var(--accent);">/docs</a></div>
+              <div class="kpi-sub"><a href="/openapi.json" target="_blank" rel="noopener" style="color: var(--text-muted);">/openapi.json</a></div>
+            </div>
+          </div>
+
+          <div class="grid-2">
+            <div class="card">
+              <div class="card-header"><h2 class="card-title">QuantLib Differential Parity Summary</h2></div>
+              <template x-if="systemInfo?.parity_summary">
+                <div class="table-wrap">
+                  <table>
+                    <tbody>
+                      <tr><td>QuantLib Version</td><td class="num mono" x-text="systemInfo.parity_summary.quantlib_version"></td></tr>
+                      <tr><td>Profile / Conventions</td><td class="num mono" x-text="(systemInfo.parity_summary.profile || 'quick') + ' (' + Object.keys(systemInfo.parity_summary.per_convention || {}).length + ' convs)'"></td></tr>
+                      <tr><td>Bonds Compared</td><td class="num mono" x-text="systemInfo.parity_summary.total_bonds"></td></tr>
+                      <tr><td>Max Clean Price Diff</td><td class="num mono" x-text="Number(systemInfo.parity_summary.max_clean_abs_error).toExponential(2)"></td></tr>
+                      <tr><td>Max Accrued Diff</td><td class="num mono" x-text="Number(systemInfo.parity_summary.max_accrued_abs_error).toExponential(2)"></td></tr>
+                      <tr><td>Max YTM Diff</td><td class="num mono" x-text="Number(systemInfo.parity_summary.max_ytm_abs_error).toExponential(2)"></td></tr>
+                    </tbody>
+                  </table>
+                </div>
+              </template>
+              <div class="empty-state" x-show="!systemInfo?.parity_summary">Run `make test-full` to generate benchmarks/parity_report.json.</div>
+            </div>
+
+            <div class="card">
+              <div class="card-header">
+                <h2 class="card-title">Benchmark Headline Summary</h2>
+                <span class="badge" x-text="systemInfo?.benchmark_summary?.environment?.environment_label || ''"></span>
+              </div>
+              <template x-if="systemInfo?.benchmark_summary">
+                <div class="table-wrap">
+                  <table>
+                    <thead><tr><th>Tier / Metric</th><th class="num">Median Throughput</th></tr></thead>
+                    <tbody>
+                      <tr>
+                        <td>100k Regular Fast-Path Cold E2E (Numba)</td>
+                        <td class="num mono" x-text="Math.round(systemInfo.benchmark_summary.end_to_end_cold?.regular_fastpath?.['100000']?.numba?.bonds_per_sec_median || 0).toLocaleString() + ' bonds/s'"></td>
+                      </tr>
+                      <tr>
+                        <td>100k Heterogeneous Cold E2E (Numba)</td>
+                        <td class="num mono" x-text="Math.round(systemInfo.benchmark_summary.end_to_end_cold?.heterogeneous?.['100000']?.numba?.bonds_per_sec_median || 0).toLocaleString() + ' bonds/s'"></td>
+                      </tr>
+                      <tr>
+                        <td>100k CSV File-to-Price Pipeline</td>
+                        <td class="num mono" x-text="Math.round(systemInfo.benchmark_summary.file_pipeline_100k_csv?.total_pipeline?.bonds_per_sec_median || 0).toLocaleString() + ' bonds/s'"></td>
+                      </tr>
+                      <tr>
+                        <td>1M Numba Warm Price Kernel</td>
+                        <td class="num mono" x-text="Math.round(systemInfo.benchmark_summary.throughput?.['1000000']?.price?.numba?.bonds_per_sec_median || 0).toLocaleString() + ' bonds/s'"></td>
+                      </tr>
+                      <tr>
+                        <td>1M Numba Warm Risk Kernel</td>
+                        <td class="num mono" x-text="Math.round(systemInfo.benchmark_summary.throughput?.['1000000']?.risk?.numba?.bonds_per_sec_median || 0).toLocaleString() + ' bonds/s'"></td>
+                      </tr>
+                      <tr>
+                        <td>Single-Bond Scalar p50 Latency</td>
+                        <td class="num mono" x-text="fmt(systemInfo.benchmark_summary.single_bond_latency_us?.scalar?.p50_us, 2) + ' us'"></td>
+                      </tr>
+                    </tbody>
+                  </table>
+                </div>
+              </template>
+              <div class="empty-state" x-show="!systemInfo?.benchmark_summary">Run `make bench` to populate benchmarks/results.json.</div>
+            </div>
+          </div>
+        </section>
+      </main>
+    </div>
+  </div>
 </body>
 </html>

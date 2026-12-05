@@ -514,3 +514,76 @@ def test_fast_regular_schedule_matches_full_generate_schedule() -> None:
             assert abs(acc_fast - acc_ref) < 1e-13
             assert max(abs(x - y) for x, y in zip(t_fast, t_ref, strict=True)) < 1e-13
             assert max(abs(x - y) for x, y in zip(a_fast, a_ref, strict=True)) < 1e-12
+
+
+def test_smoke_benchmark_and_full_report_rendering(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Exercise run_smoke_benchmark, full report rendering, and CLI quick-bench formatting."""
+    import bondsmith.benchmark as bmod
+
+    smoke_json = tmp_path / "smoke.json"
+    smoke_md = tmp_path / "smoke.md"
+    srep = bmod.run_smoke_benchmark(n_bonds=200, out_json=smoke_json, out_md=smoke_md)
+    assert srep["n_bonds"] == 200
+    assert srep["cold_e2e"]["bonds_per_sec"] > 0.0
+    assert smoke_json.is_file() and smoke_md.is_file()
+
+    fake_cell = {
+        "bonds_per_sec_median": 5000.0,
+        "bonds_per_sec_min": 4500.0,
+        "bonds_per_sec_max": 5500.0,
+        "median_sec": 0.2,
+        "min_sec": 0.18,
+        "max_sec": 0.22,
+        "speedup_vs_scalar": 1.0,
+    }
+    fake_report = {
+        "mode": "quick",
+        "repeats": 1,
+        "environment": {
+            "environment_label": "Unit Test Host",
+            "cpu_model": "test",
+            "cpu_cores": 2,
+            "python_version": "3.11",
+            "numpy_version": "2.4",
+            "numba_version": "0.68",
+            "in_docker": False,
+            "default_batch_backend": "numba",
+        },
+        "numba_cold_compile_sec": 1.0,
+        "end_to_end_cold": {
+            "heterogeneous": {"1000": {"scalar": fake_cell}},
+            "regular_fastpath": {"100000": {"numba": fake_cell}},
+        },
+        "file_pipeline_100k_csv": {
+            "rows": 100_000,
+            "backend": "numba",
+            "ingest": {"rows_per_sec_median": 10_000.0, "median_sec": 10.0},
+            "cold_schedule_plus_risk": {"bonds_per_sec_median": 20_000.0, "median_sec": 5.0},
+            "total_pipeline": {
+                "bonds_per_sec_median": 6_666.0,
+                "bonds_per_sec_min": 6_000.0,
+                "bonds_per_sec_max": 7_000.0,
+                "median_sec": 15.0,
+                "ingest_share_pct": 66.7,
+            },
+        },
+        "throughput": {"1000": {"price": {"scalar": fake_cell}}},
+        "single_bond_latency_us": {
+            "scalar": {"reps": 10.0, "p50_us": 1.0, "p95_us": 2.0, "p99_us": 3.0}
+        },
+        "ytm_solver_telemetry": {},
+        "peak_memory_mb": {},
+        "ingestion": {},
+        "bootstrap": {},
+        "scale_10x_analysis": {},
+    }
+    md = bmod.render_markdown_report(fake_report)
+    assert "Headline End-to-End Throughput" in md
+    assert "Full File-to-Price Pipeline" in md
+
+    monkeypatch.setattr(bmod, "run_benchmark_suite", lambda **_: fake_report)
+    res = CliRunner().invoke(app, ["bench", "--quick"])
+    assert res.exit_code == 0
+    assert "Bondsmith End-to-End Cold Summary" in res.stdout

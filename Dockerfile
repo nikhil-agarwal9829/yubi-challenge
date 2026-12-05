@@ -53,6 +53,7 @@ FROM base AS runtime
 COPY --from=builder /app/.venv /app/.venv
 COPY --from=builder /app/src /app/src
 COPY data /app/data
+COPY benchmarks /app/benchmarks
 
 ENV PATH="/app/.venv/bin:$PATH" \
     NUMBA_CACHE_DIR="/home/bondsmith/.cache/numba"

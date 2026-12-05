@@ -199,3 +199,29 @@ Record every real case where AI-generated code was wrong, as it happens. Do not 
 - **Fix:** Updated `_decimal_dcf` for `ACT/ACT_ICMA` to split multi-period and holiday-extended intervals across `12/freq`-month notional periods matching `ActualActualICMA`.
 - **Regression test added:** `tests/metamorphic/test_pricing_metamorphic.py::test_float64_vs_decimal_oracle_500_random_bonds` (500 random bonds across all 8 day counts within `< 1e-9`)
 - **Commit:** Fixed in Phase 6 commit on `main`
+
+
+---
+
+## Entry 16 — Invalid fallback `instrument_type` values (`"fixed_bond"`, `"ust"`) in Web UI & `/api/v1/presets` samples
+- **Date/time:** 2026-12-05 15:50 IST
+- **File / function:** `src/bondsmith/web/app.js::loadSampleBond`, `src/bondsmith/api/app.py::_sample_pricer_bonds`
+- **What the AI generated:** `loadSampleBond` defaulted missing `instrument_type` to `'fixed_bond'`, and `_sample_pricer_bonds()` used `"instrument_type": "ust"` for `US_TSY` and omitted `instrument_type` on `IN_GSEC`, even though `InstrumentType` defines `"fixed_rate"`, `"gsec"`, `"tbill"`, `"corp_bond"`, `"zero_coupon"`, `"step_up"`, `"amortising"`.
+- **How it was caught:** Live uvicorn server logs while serving `http://127.0.0.1:8000` recorded `POST /api/v1/price` and `POST /api/v1/zspread` returning `422 Unprocessable Entity`.
+- **Root cause:** UI client fallback and API sample helper used unvalidated string literals outside `InstrumentType` without a regression check posting every sample in `/api/v1/presets` to `/api/v1/price`.
+- **Fix:** Changed `app.js` fallback to `'fixed_rate'`, added `"instrument_type": "gsec"` to the `IN_GSEC` sample and `"instrument_type": "fixed_rate"` to `US_TSY` in `_sample_pricer_bonds()`, and added `data:,` favicon in `index.html`.
+- **Regression test added:** `tests/api/test_api_v1.py::test_system_presets_and_conventions_endpoints` (posts every sample returned by `/api/v1/presets` to `/api/v1/price`)
+- **Commit:** Fixed during Phase 8 prior to commit on `main`
+
+
+---
+
+## Entry 17 — Alpine reactive `Proxy` broke Chart.js canvas rendering & UI data-binding mismatches
+- **Date/time:** 2026-12-05 15:58 IST
+- **File / function:** `src/bondsmith/web/app.js::drawChart`, `src/bondsmith/web/index.html`, `src/bondsmith/web/styles.css`
+- **What the AI generated:** Stored `Chart` instances in reactive `this.charts[canvasId]`, invoked `init()` twice (`Alpine.data` auto-init + `x-init="init()"`), bound `nss.rmse * 10000` instead of `nss.rmse_bps`, `c.from -> c.to` instead of `c.detail`, and `total_compared` / `max_clean_diff` instead of `parity_report.json` keys (`total_bonds`, `max_clean_abs_error`).
+- **How it was caught:** Live Chrome DevTools inspection and screenshot review via the `browser` subagent caught `Uncaught TypeError: Cannot read properties of null (reading 'save')` across all 4 Chart.js canvases, blank parity diff cells (`NaN`), `undefined -> undefined` normalisation strings, and horizontal overflow on Pricer cash flows & `defaults_applied`.
+- **Root cause:** Alpine 3 wraps `this.charts` in a `Proxy`, corrupting Chart.js internal canvas 2D state (`ctx.save()`); field names were inferred instead of checked directly against `NSSModel`, `IngestionReport`, and `parity_report.json`.
+- **Fix:** Moved `_BONDSMITH_CHARTS` outside Alpine's reactive object with `requestAnimationFrame` resize handling on tab/theme switch, removed duplicate `x-init="init()"`, aligned every template binding to exact schema keys (`rmse_bps`, `detail`, `total_bonds`, `max_clean_abs_error`, `max_accrued_abs_error`, `max_ytm_abs_error`), and compacted table/badge layouts.
+- **Regression verified:** Live Chrome DevTools re-verification & clean screenshots of all 6 dashboard pages with zero console or HTTP errors.
+- **Commit:** Fixed during Phase 8 prior to commit on `main`

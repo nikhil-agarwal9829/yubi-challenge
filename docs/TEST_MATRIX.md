@@ -2,7 +2,7 @@
 
 Complete mapping from financial invariants, mathematical properties, differential parity contracts, and systems guards to executable test evidence in `tests/`.
 
-**Latest Verified Baseline:** `258 passed, 0 failed` in quick profile (`90%` line coverage across `5,968` statements in `src/bondsmith/`, deterministic Hypothesis profiles `derandomize=True`).
+**Latest Verified Baseline:** `266 passed, 0 failed` in quick profile (`88%` line coverage across `6,447` statements in `src/bondsmith/`, deterministic Hypothesis profiles `derandomize=True`; full multi-repeat benchmark suite in `src/bondsmith/benchmark.py` runs under `make bench`).
 
 ---
 
@@ -76,4 +76,4 @@ Complete mapping from financial invariants, mathematical properties, differentia
 | LF-only writer invariant | Generated sample, chaos, and output files contain zero `\r\n` bytes across Windows & Linux | `tests/sim/test_simulator.py`, `tests/unit/test_phase6_edge_coverage.py` | `test_generated_files_use_lf_newlines_only`, `test_curve_interpolation_bootstrap_and_zspread_edge_cases` |
 | No wall-clock API calls in `src/` | Static scan banning `date.today()` / `datetime.now()` inside `src/` | `tests/determinism/test_no_wallclock.py` | `test_no_wallclock_calls_in_src` |
 | Strict Dockerfile 64-hex digest & workflow 40-hex SHA pin check | Fails if any base image digest or GitHub Action SHA is missing/malformed | `tests/unit/test_check_pins.py` | `test_repo_pins_valid`, `test_check_pins_rejects_bad_digest_length` |
-| CLI & FastAPI smoke tests | CLI subcommands, error exit codes, and FastAPI `/health` & `/version` endpoints | `tests/unit/test_phase1_smoke.py`, `tests/unit/test_phase6_edge_coverage.py`, `tests/api/test_health.py` | `test_cli_version_flag`, `test_cli_subcommands_smoke`, `test_cli_error_exits_and_simulate_no_chaos`, `test_health_and_version_endpoints` |
+| CLI & FastAPI v1 API / Web UI Smoke & Offline Guards | All 14 `/api/v1/*` endpoints, RFC 7807 `problem+json` validation, upload/row limits (`413`/`422`), static asset `200`s, vendor SHA-256 checksums, zero external URLs in `web/` | `tests/unit/test_phase1_smoke.py`, `tests/unit/test_phase6_edge_coverage.py`, `tests/api/test_health.py`, `tests/api/test_api_v1.py`, `tests/api/test_ui_assets.py` | `test_cli_version_flag`, `test_cli_subcommands_smoke`, `test_cli_error_exits_and_simulate_no_chaos`, `test_health_and_version_endpoints`, `test_system_presets_and_conventions_endpoints`, `test_price_yield_risk_and_cashflows_endpoints`, `test_curve_zspread_scenario_and_demand_endpoints`, `test_batch_preview_and_rfc7807_error_limits`, `test_ui_index_and_vendored_assets_return_200`, `test_web_assets_contain_zero_external_urls`, `test_vendored_asset_sha256_checksums_match_versions_md` |

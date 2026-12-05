@@ -10,10 +10,10 @@ Bondsmith is a deterministic, high-throughput fixed-income engine that ingests m
 
 ## 2. Solution Approach with Use Case
 
-**Workflow:** Drop `CSV`/`TSV`/`JSON`/`JSONL`/`YAML`/`XLSX` files into `make run DATA=...` or upload via API -> sniffer detects format, maps aliases, infers column units, quarantines bad rows into `ingestion_report.json` -> prices portfolio (`results.csv`/`results.json`) via deterministic fallback (`quote -> input curve -> CLI/env/config -> bundled defaults with warnings & quote_source="default_yield"`) -> bootstraps curves, shocks scenarios, clears bids -> writes `output_hash.txt`.
+**Workflow:** Drop `CSV`/`TSV`/`JSON`/`JSONL`/`YAML`/`XLSX` files into `make run DATA=...` or upload via API -> sniffer detects format, maps aliases, infers column units, quarantines bad rows into `ingestion_report.json` -> prices portfolio (`results.csv`/`results.json`) with deterministic, warned fallbacks for missing quotes or dates -> bootstraps curves, shocks scenarios, clears bids -> writes `output_hash.txt`.
 
 **Key Decisions:**
-1. *QuantLib as test-only oracle:* Keeps containers compact (`764 MB`), avoids C++ runtime coupling, and preserves Python/Numba clarity.
+1. *QuantLib as test-only oracle:* Keeps containers compact (`764 MB`), avoids C++ coupling, preserves Python/Numba clarity.
 2. *Column-level unit inference + quarantine vs cell guessing:* Infers `%`/`decimal`/`bps` once per column unless suffixed, preventing low-coupon mispricing without silent failures.
 3. *Three backends (`scalar`/`numpy`/`numba`):* Maintains readable scalar reference parity (`< 1e-12`) with JIT kernels.
 
@@ -33,7 +33,7 @@ Bondsmith is a deterministic, high-throughput fixed-income engine that ingests m
 
 **Proven Invariants:** Monotone/convex price vs yield; `Price(YTM(P))==P`; `coupon==yield` on coupon date gives clean `100`; accrued bounds; pull-to-par; par bonds reprice to `100` (`< 1e-8`) off bootstrapped curves across 9 tenors × 4 interpolators; `500`-bond Decimal oracle (`< 1e-9`); backend + `PYTHONHASHSEED` subprocess + Windows/Linux bit-identical hash (`7b5c3d22...`); downward demand, pro-rata ties, linear demand (`< 1e-6`), bid-splitting invariance.
 
-**Edges & Concurrency:** Handles Feb 29/EOM, day-31 `30/360`, short/long stubs, ex-dividend negative accrued, `NaN`/`Infinity` API fuzzing, corrupt files. Pure pricing functions plus an `RLock`-protected LRU schedule cache; no shared mutable state in the math.
+**Edges & Concurrency:** Feb 29/EOM, day-31 `30/360`, stubs, ex-div negative accrued, `NaN`/`Infinity` fuzzing, corrupt files. Pure pricing functions plus an `RLock`-protected LRU schedule cache; no shared mutable state in the math.
 
 ## 6. Empirical Benchmarks & Performance Metrics
 
@@ -50,13 +50,13 @@ Sources: [results.json](benchmarks/results.json), [parity_report.json](benchmark
 
 ## 7. Trade-Off Analysis & Scalability Limits
 
-- **`float64` + 50-digit Decimal oracle vs Decimal everywhere:** Native NumPy/Numba batch throughput while auditing rounding tails continuously.
+- **`float64` + 50-digit Decimal oracle vs Decimal everywhere:** Native NumPy/Numba throughput with continuous rounding audits.
 - **Dense `(N, M)` SoA padding vs jagged lists:** Contiguous SIMD/Numba access costs `274 MB` RAM at `100k` (`2.8 GB` at `1M`).
-- **Two 10x Bottlenecks & Fixes:** (1) Row-wise CSV/XLSX ingestion takes `70.5%` of pipeline time -> adopt PyArrow/Polars columnar parsing. (2) Python schedule prep takes `95.1%–98.5%` of compute time (`100k`–`1M`) -> pre-cache CSR `CashFlowBatch` buffers, parallelize prep, move date math to PyO3.
+- **Two 10x Bottlenecks & Fixes:** (1) Row-wise CSV/XLSX ingestion takes `70.5%` of pipeline time -> PyArrow/Polars columnar parsing. (2) Python schedule prep takes `95.1%–98.5%` of compute time (`100k`–`1M`) -> CSR `CashFlowBatch` caching, parallel prep, PyO3 dates.
 
 ## 8. AI Assistance Audit Log
 
-**Tools:** Google Antigravity (`Gemini 4 Hydrogen High`) for implementation and test generation; Claude for independent quantitative review and adversarial verification.
+**Tools:** Google Antigravity (`Gemini 4 Hydrogen High`) for code and tests; Claude for review and verification.
 
 1. **Per-cell rate inference (`normalise_rate`):** `"1.5"` scaled to `1.5%` while `"1"` became `100%`. *Caught:* manual CSV review. *Fix:* single per-column unit scan + suffix override + bounds/invariance tests.
 2. **Demand elasticity window & log-log tail:** Count brackets (`±len/4`) and OLS tail gave `-204`/`-415` vs `-62.6`. *Caught:* manual sample-book audit. *Fix:* real-pricer `±bp` window, PAVA+PCHIP slope, `demand_per_bp` + linear/splitting guards.

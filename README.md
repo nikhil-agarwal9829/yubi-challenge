@@ -270,7 +270,6 @@ curl -s -X POST "http://localhost:8000/api/v1/batch?backend=numba" \
 ├── docs/
 │   ├── AI_AUDIT_LOG.md       # Logged AI bugs, diagnostics & regression tests
 │   ├── CONVENTIONS.md        # Pricing formulas, QuantLib vs street diffs, plugin steps
-│   ├── FREEZE.md             # Release tag & freeze checklist
 │   ├── PINNING.md            # Image digests, action SHAs, locked dependency matrix
 │   ├── QUANTLIB_WHEELS.md    # Multi-arch Linux x86_64/arm64 & Windows wheel check
 │   ├── RUN_TIMES.md          # Build & stage timings across host, Docker, and CI

@@ -225,3 +225,16 @@ Record every real case where AI-generated code was wrong, as it happens. Do not 
 - **Fix:** Moved `_BONDSMITH_CHARTS` outside Alpine's reactive object with `requestAnimationFrame` resize handling on tab/theme switch, removed duplicate `x-init="init()"`, aligned every template binding to exact schema keys (`rmse_bps`, `detail`, `total_bonds`, `max_clean_abs_error`, `max_accrued_abs_error`, `max_ytm_abs_error`), and compacted table/badge layouts.
 - **Regression verified:** Live Chrome DevTools re-verification & clean screenshots of all 6 dashboard pages with zero console or HTTP errors.
 - **Commit:** Fixed during Phase 8 prior to commit on `main`
+
+
+---
+
+## Entry 18 — `NaN`/`Infinity` API JSON payloads returned HTTP 500, Batch KPI label swapped, and quick parity overwrote full `parity_report.json`
+- **Date/time:** 2026-12-05 16:30 IST
+- **File / function:** `src/bondsmith/api/schemas.py`, `src/bondsmith/api/app.py`, `src/bondsmith/web/index.html`, `tests/parity/test_quantlib_parity.py`
+- **What the AI generated:** API request schemas used bare `float` fields without `allow_inf_nan=False` (`POST /api/v1/price` with `"ytm": NaN` passed Python `json.loads` and crashed `JSONResponse` serialization with plain-text HTTP 500), lacked a global `Exception` `problem+json` handler, leaked temporary upload paths on malformed file errors, labeled Batch `rows_accepted / rows_read` as `Rows Read / Accepted`, and allowed `quick` pytest to overwrite `benchmarks/parity_report.json` (`200` bonds instead of `2,000`).
+- **How it was caught:** Phase 8 manual review against a running server and the captured screenshots.
+- **Root cause:** Python's standard `json.loads` accepts `NaN`/`Infinity` while Starlette's `JSONResponse` forbids them unless validated upfront by Pydantic (`allow_inf_nan=False` + `FiniteFloat`/`PositiveFloat`).
+- **Fix:** Switched all API schema floats to `FiniteFloat`/`PositiveFloat` with `ConfigDict(extra="forbid", allow_inf_nan=False)`, added a `RequestValidationError` + global `Exception` (`500 application/problem+json` + `request_id`) handler and upload temp-path sanitization, fixed UI labels/bindings (Batch accepted/read & `>= 1,000` throughput gate, Demand window sync & `~1.5x` default bid-to-cover, Scenario parameter display, settled cashflow styling), injected `BONDSMITH_GIT_SHA` at build time, isolated quick parity output to `benchmarks/parity_report_quick.json`, and regenerated the full `2,000`-bond `benchmarks/parity_report.json`.
+- **Regression test added:** `tests/api/test_api_v1.py::test_hypothesis_fuzz_post_endpoints_problem_json` & `test_phase8_review_contracts_and_ui_bindings`
+- **Commit:** Fixed during Phase 8 review before commit on `main`

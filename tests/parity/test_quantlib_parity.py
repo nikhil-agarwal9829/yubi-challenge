@@ -21,6 +21,9 @@ from bondsmith.pricing import price_bond, solve_ytm  # noqa: E402
 from bondsmith.schedule import generate_schedule  # noqa: E402
 
 PARITY_REPORT_PATH = Path(__file__).resolve().parents[2] / "benchmarks" / "parity_report.json"
+PARITY_REPORT_QUICK_PATH = (
+    Path(__file__).resolve().parents[2] / "benchmarks" / "parity_report_quick.json"
+)
 
 _QL_FREQ = {
     1: ql.Annual,
@@ -367,6 +370,7 @@ def test_quantlib_parity_seeded_universe() -> None:
             for dcc, v in per_conv_stats.items()
         },
     }
-    if PARITY_REPORT_PATH.parent.is_dir() and os.access(PARITY_REPORT_PATH.parent, os.W_OK):
-        with PARITY_REPORT_PATH.open("w", encoding="utf-8", newline="\n") as fh:
+    out_report_path = PARITY_REPORT_PATH if profile == "full" else PARITY_REPORT_QUICK_PATH
+    if out_report_path.parent.is_dir() and os.access(out_report_path.parent, os.W_OK):
+        with out_report_path.open("w", encoding="utf-8", newline="\n") as fh:
             fh.write(json.dumps(report, indent=2) + "\n")

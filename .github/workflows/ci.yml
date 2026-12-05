@@ -72,7 +72,7 @@ jobs:
         run: python3 scripts/check_pins.py
 
       - name: Build test stage image
-        run: docker build --target test -t bondsmith:test .
+        run: docker build --target test --build-arg BONDSMITH_GIT_SHA=${{ github.sha }} -t bondsmith:test .
 
       - name: Run end-to-end smoke in test container
         run: |
@@ -80,7 +80,7 @@ jobs:
           docker run --rm --network=none bondsmith:test
 
       - name: Build runtime stage image
-        run: docker build --target runtime -t bondsmith:runtime .
+        run: docker build --target runtime --build-arg BONDSMITH_GIT_SHA=${{ github.sha }} -t bondsmith:runtime .
 
   full-proof:
     runs-on: ubuntu-latest

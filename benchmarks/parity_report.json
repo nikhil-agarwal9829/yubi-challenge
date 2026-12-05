@@ -1,94 +1,94 @@
 {
-  "profile": "quick",
-  "total_bonds": 200,
+  "profile": "full",
+  "total_bonds": 2000,
   "quantlib_version": "1.44",
-  "max_clean_abs_error": 1.8189894035458565e-12,
-  "max_accrued_abs_error": 1.0880185641326534e-14,
-  "max_ytm_abs_error": 2.0834028946481453e-14,
+  "max_clean_abs_error": 2.5011104298755527e-12,
+  "max_accrued_abs_error": 1.2434497875801753e-14,
+  "max_ytm_abs_error": 9.767187059139815e-14,
   "feature_coverage": {
     "by_calendar": {
-      "WeekendsOnly": 67,
-      "IN_NSE": 67,
-      "US_SIFMA": 66
+      "WeekendsOnly": 667,
+      "IN_NSE": 667,
+      "US_SIFMA": 666
     },
-    "eom_true": 100,
-    "eom_false": 100,
-    "month_end_or_day_29_30_31_maturities": 90,
-    "feb_28_or_29_maturities": 21,
-    "last_40_days_settlements": 32,
-    "coupon_date_settlements": 30,
-    "front_short_stubs": 11,
-    "front_long_stubs": 10,
-    "back_short_stubs": 9,
-    "back_long_stubs": 9,
-    "zero_coupon_bonds": 20
+    "eom_true": 1000,
+    "eom_false": 1000,
+    "month_end_or_day_29_30_31_maturities": 903,
+    "feb_28_or_29_maturities": 208,
+    "last_40_days_settlements": 304,
+    "coupon_date_settlements": 282,
+    "front_short_stubs": 97,
+    "front_long_stubs": 92,
+    "back_short_stubs": 99,
+    "back_long_stubs": 96,
+    "zero_coupon_bonds": 200
   },
   "excluded_conventions": {
     "ACT/365L": "ISDA 2006 \u00a74.16(d) uses 366 whenever end.year is leap for non-annual frequencies; QuantLib 1.44 lacks an equivalent (ActualActual.AFB checks Feb 29 containment regardless of frequency). Verified via unit tests and 50-digit Decimal oracle."
   },
   "per_convention": {
     "ACT/365F": {
-      "count": 31,
-      "max_clean_abs_error": 5.968558980384842e-13,
-      "mean_clean_abs_error": 8.474941178945066e-14,
-      "max_accrued_abs_error": 4.1772141301521515e-15,
-      "mean_accrued_abs_error": 2.6004064493110396e-16,
-      "max_ytm_abs_error": 1.5404344466674047e-15,
-      "mean_ytm_abs_error": 2.8046561489018573e-16
+      "count": 295,
+      "max_clean_abs_error": 2.5011104298755527e-12,
+      "mean_clean_abs_error": 1.0531086360769824e-13,
+      "max_accrued_abs_error": 1.106753577673203e-14,
+      "mean_accrued_abs_error": 5.688525803888115e-16,
+      "max_ytm_abs_error": 3.479855292809475e-15,
+      "mean_ytm_abs_error": 3.809423351152255e-16
     },
     "ACT/360": {
-      "count": 32,
-      "max_clean_abs_error": 4.263256414560601e-14,
-      "mean_clean_abs_error": 1.1546319456101628e-14,
-      "max_accrued_abs_error": 1.0658141036401503e-14,
-      "mean_accrued_abs_error": 3.731932297912355e-15,
-      "max_ytm_abs_error": 2.0834028946481453e-14,
-      "mean_ytm_abs_error": 3.480017923135348e-15
+      "count": 296,
+      "max_clean_abs_error": 5.684341886080802e-14,
+      "mean_clean_abs_error": 1.2422495464724724e-14,
+      "max_accrued_abs_error": 1.2434497875801753e-14,
+      "mean_accrued_abs_error": 4.967370417493091e-15,
+      "max_ytm_abs_error": 9.767187059139815e-14,
+      "mean_ytm_abs_error": 5.018437804955229e-15
     },
     "30/360_US": {
-      "count": 28,
-      "max_clean_abs_error": 1.0800249583553523e-12,
-      "mean_clean_abs_error": 1.2155356086753143e-13,
-      "max_accrued_abs_error": 1.0880185641326534e-14,
-      "mean_accrued_abs_error": 4.92028370551694e-15,
-      "max_ytm_abs_error": 2.275957200481571e-15,
-      "mean_ytm_abs_error": 4.4037194525868375e-16
+      "count": 304,
+      "max_clean_abs_error": 1.8758328224066645e-12,
+      "mean_clean_abs_error": 1.2389066380978276e-13,
+      "max_accrued_abs_error": 1.1546319456101628e-14,
+      "mean_accrued_abs_error": 4.5968278326038056e-15,
+      "max_ytm_abs_error": 7.868705687030797e-15,
+      "mean_ytm_abs_error": 5.118233139942886e-16
     },
     "30/360_US_SIA": {
-      "count": 26,
-      "max_clean_abs_error": 2.984279490192421e-13,
-      "mean_clean_abs_error": 8.280555728281167e-14,
-      "max_accrued_abs_error": 1.0685896612017132e-14,
-      "mean_accrued_abs_error": 5.016286531455395e-15,
-      "max_ytm_abs_error": 4.0245584642661925e-15,
-      "mean_ytm_abs_error": 5.820664463239102e-16
+      "count": 258,
+      "max_clean_abs_error": 1.3642420526593924e-12,
+      "mean_clean_abs_error": 1.6007866866688304e-13,
+      "max_accrued_abs_error": 1.2434497875801753e-14,
+      "mean_accrued_abs_error": 5.357153665751827e-15,
+      "max_ytm_abs_error": 9.936496070395151e-15,
+      "mean_ytm_abs_error": 5.644474175311589e-16
     },
     "30E/360": {
-      "count": 29,
-      "max_clean_abs_error": 1.8189894035458565e-12,
-      "mean_clean_abs_error": 1.6673252816715454e-13,
-      "max_accrued_abs_error": 1.071365218763276e-14,
-      "mean_accrued_abs_error": 5.166724328069681e-15,
-      "max_ytm_abs_error": 1.6375789613221059e-15,
-      "mean_ytm_abs_error": 3.473634215516317e-16
+      "count": 288,
+      "max_clean_abs_error": 1.9610979506978765e-12,
+      "mean_clean_abs_error": 1.2387775990182112e-13,
+      "max_accrued_abs_error": 1.2434497875801753e-14,
+      "mean_accrued_abs_error": 4.63487092552179e-15,
+      "max_ytm_abs_error": 2.4077961846558082e-14,
+      "mean_ytm_abs_error": 5.920014912313976e-16
     },
     "ACT/ACT_ICMA": {
-      "count": 25,
-      "max_clean_abs_error": 8.242295734817162e-13,
-      "mean_clean_abs_error": 1.1596057447604835e-13,
-      "max_accrued_abs_error": 1.021405182655144e-14,
-      "mean_accrued_abs_error": 5.718203688331869e-15,
-      "max_ytm_abs_error": 2.138914045879403e-15,
-      "mean_ytm_abs_error": 4.867634073590921e-16
+      "count": 256,
+      "max_clean_abs_error": 1.7763568394002505e-12,
+      "mean_clean_abs_error": 1.5237811012980274e-13,
+      "max_accrued_abs_error": 1.1102230246251565e-14,
+      "mean_accrued_abs_error": 5.527366860383614e-15,
+      "max_ytm_abs_error": 5.835609773185979e-15,
+      "mean_ytm_abs_error": 5.924182314414467e-16
     },
     "ACT/ACT_ISDA": {
-      "count": 29,
-      "max_clean_abs_error": 2.8421709430404007e-13,
-      "mean_clean_abs_error": 7.080925883954101e-14,
-      "max_accrued_abs_error": 1.0824674490095276e-14,
-      "mean_accrued_abs_error": 5.279630899135412e-15,
-      "max_ytm_abs_error": 3.594347042223944e-15,
-      "mean_ytm_abs_error": 6.181597379567009e-16
+      "count": 303,
+      "max_clean_abs_error": 1.9042545318370685e-12,
+      "mean_clean_abs_error": 7.235576274547159e-14,
+      "max_accrued_abs_error": 1.1546319456101628e-14,
+      "mean_accrued_abs_error": 4.7570068071674886e-15,
+      "max_ytm_abs_error": 5.995204332975845e-15,
+      "mean_ytm_abs_error": 4.845403277362479e-16
     }
   }
 }

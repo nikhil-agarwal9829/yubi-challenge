@@ -95,10 +95,11 @@ function bondsmithApp() {
     // Demand state
     demand: {
       mode: 'uniform',
-      issue_size: 1500,
-      arc_window_bps: 10,
+      issue_size: null,
+      arc_window_bps: '10',
       useCustomCsv: false,
       customBidsText: '',
+      uploadedBids: null,
       data: null,
     },
 
@@ -448,7 +449,7 @@ function bondsmithApp() {
       if (presetSpec !== null) {
         this.scenarios.shockSpec = presetSpec;
         const m = /^([+-]?\d+)bp$/i.exec(presetSpec.trim());
-        if (m) this.scenarios.sliderBp = Number(m[1]);
+        this.scenarios.sliderBp = m ? Number(m[1]) : 0;
       }
       const res = await this.apiPost('/api/v1/scenario', {
         use_sample: true,
@@ -459,8 +460,22 @@ function bondsmithApp() {
       if (res) {
         this.scenarios.data = res;
         await this.$nextTick();
-        this.renderScenarioChart();
+        requestAnimationFrame(() => this.renderScenarioChart());
       }
+    },
+
+    scenarioParamLabel() {
+      const sd = this.scenarios.data?.shock_details;
+      if (!sd) return this.scenarios.shockSpec;
+      if (sd.kind === 'parallel') {
+        const s = sd.magnitude_bps >= 0 ? '+' : '';
+        return `parallel (${s}${sd.magnitude_bps} bp across all tenors)`;
+      }
+      if (sd.kind === 'spread') {
+        const s = sd.spread_widening_bps >= 0 ? '+' : '';
+        return `spread (${s}${sd.spread_widening_bps} bp credit spread shift)`;
+      }
+      return `${sd.kind} (${sd.magnitude_bps} bp curve twist, pivot ${sd.pivot_tenor_years}Y)`;
     },
 
     onScenarioSlider() {
@@ -472,18 +487,21 @@ function bondsmithApp() {
     async runDemand() {
       const payload = {
         simulate: !this.demand.uploadedBids,
-        issue_size: Number(this.demand.issue_size),
         mode: this.demand.mode,
         arc_window_bps: Number(this.demand.arc_window_bps),
       };
+      if (this.demand.issue_size !== null && this.demand.issue_size !== '' && Number(this.demand.issue_size) > 0) {
+        payload.issue_size = Number(this.demand.issue_size);
+      }
       if (this.demand.uploadedBids) {
         payload.bids = this.demand.uploadedBids;
       }
       const res = await this.apiPost('/api/v1/demand', payload);
       if (res) {
         this.demand.data = res;
+        this.demand.issue_size = res.issue_size;
         await this.$nextTick();
-        this.renderDemandChart();
+        requestAnimationFrame(() => this.renderDemandChart());
       }
     },
 
@@ -512,6 +530,7 @@ function bondsmithApp() {
 
     async simulateDemand() {
       this.demand.uploadedBids = null;
+      this.demand.issue_size = null;
       await this.runDemand();
     },
 

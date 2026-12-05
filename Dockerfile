@@ -34,9 +34,11 @@ COPY docs ./docs
 COPY scripts ./scripts
 COPY Makefile ./
 
+ARG BONDSMITH_GIT_SHA=unknown
 ENV PATH="/app/.venv/bin:$PATH" \
     NUMBA_CACHE_DIR="/home/bondsmith/.cache/numba" \
-    BONDSMITH_TEST_PROFILE="quick"
+    BONDSMITH_TEST_PROFILE="quick" \
+    BONDSMITH_GIT_SHA="${BONDSMITH_GIT_SHA}"
 
 RUN mkdir -p /home/bondsmith/.cache/numba /tmp/bondsmith_out \
     && chown bondsmith:bondsmith /app /home/bondsmith/.cache/numba /tmp/bondsmith_out
@@ -55,8 +57,10 @@ COPY --from=builder /app/src /app/src
 COPY data /app/data
 COPY benchmarks /app/benchmarks
 
+ARG BONDSMITH_GIT_SHA=unknown
 ENV PATH="/app/.venv/bin:$PATH" \
-    NUMBA_CACHE_DIR="/home/bondsmith/.cache/numba"
+    NUMBA_CACHE_DIR="/home/bondsmith/.cache/numba" \
+    BONDSMITH_GIT_SHA="${BONDSMITH_GIT_SHA}"
 
 RUN mkdir -p /home/bondsmith/.cache/numba /tmp/bondsmith_out \
     && chown bondsmith:bondsmith /app /home/bondsmith/.cache/numba /tmp/bondsmith_out

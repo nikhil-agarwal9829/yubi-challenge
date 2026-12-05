@@ -18,3 +18,4 @@ htmlcov/
 # Generated large benchmark/sim data
 data/gen/
 *.tmp
+benchmarks/parity_report_quick.json

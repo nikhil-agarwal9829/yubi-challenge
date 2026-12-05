@@ -474,6 +474,11 @@ tbody tr:hover {
   background: var(--surface-alt);
 }
 
+tr.row-settled td {
+  color: var(--text-subtle);
+  opacity: 0.62;
+}
+
 /* Dropzone */
 .dropzone {
   border: 2px dashed var(--border);

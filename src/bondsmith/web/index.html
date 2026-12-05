@@ -313,7 +313,7 @@
                     </thead>
                     <tbody>
                       <template x-for="cf in (pricer.result?.cashflows || [])" :key="cf.period_index">
-                        <tr>
+                        <tr :class="{ 'row-settled': cf.is_settled }">
                           <td class="num" x-text="cf.period_index"></td>
                           <td class="mono nowrap" x-text="cf.accrual_start"></td>
                           <td class="mono nowrap" x-text="cf.accrual_end"></td>
@@ -324,6 +324,7 @@
                           <td class="num" x-text="fmt(cf.discount_factor, 5)"></td>
                           <td class="num" x-text="fmt(cf.pv, 4)"></td>
                           <td class="nowrap">
+                            <span class="badge" x-show="cf.is_settled">SETTLED</span>
                             <span class="badge badge-warn" x-show="cf.is_ex_dividend">EX-DIV</span>
                             <span class="badge badge-accent" x-show="cf.is_stub">STUB</span>
                           </td>
@@ -394,7 +395,7 @@
             <div style="margin-top: 18px;">
               <div class="kpi-grid">
                 <div class="kpi-card">
-                  <div class="kpi-label">Rows Read / Accepted</div>
+                  <div class="kpi-label">Rows Accepted / Read</div>
                   <div class="kpi-value mono" x-text="batch.data.report.rows_accepted + ' / ' + batch.data.report.rows_read"></div>
                   <div class="kpi-sub" x-text="'Format: ' + batch.data.report.format_detected + ' (' + batch.data.report.record_kind + ')'"></div>
                 </div>
@@ -404,9 +405,9 @@
                   <div class="kpi-sub">Rejected cleanly without crash</div>
                 </div>
                 <div class="kpi-card">
-                  <div class="kpi-label">Throughput</div>
-                  <div class="kpi-value mono" x-text="Math.round(batch.data.throughput_bps).toLocaleString() + ' bonds/s'"></div>
-                  <div class="kpi-sub" x-text="'Elapsed: ' + fmt(batch.data.elapsed_ms, 2) + ' ms · ' + batch.data.backend_used"></div>
+                  <div class="kpi-label">Elapsed / Throughput</div>
+                  <div class="kpi-value mono" x-text="fmt(batch.data.elapsed_ms, 2) + ' ms'"></div>
+                  <div class="kpi-sub" x-text="batch.data.bonds_priced >= 1000 ? (Math.round(batch.data.throughput_bps).toLocaleString() + ' bonds/s (end-to-end incl. ingestion & HTTP)') : ('Backend: ' + batch.data.backend_used + ' (throughput >= 1,000 bonds)')"></div>
                 </div>
                 <div class="kpi-card">
                   <div class="kpi-label">Output SHA-256</div>
@@ -626,29 +627,33 @@
           <div class="card">
             <div class="card-header">
               <h2 class="card-title">Curve Shock Specification (Sample Multi-Preset Portfolio)</h2>
-              <span class="badge badge-accent mono" x-text="scenarios.shockSpec"></span>
+              <span class="badge badge-accent mono" x-text="scenarioParamLabel()"></span>
             </div>
             <div class="form-grid" style="align-items: center;">
               <div class="form-field">
-                <label>Parallel Shock Slider (-300 to +300 bp): <strong class="mono" x-text="scenarios.sliderBp + ' bp'"></strong></label>
+                <label>Parallel Shock Slider (-300 to +300 bp): <strong class="mono" x-text="/^[+-]?\d+bp$/i.test(scenarios.shockSpec) ? (scenarios.sliderBp + ' bp') : ('0 bp (preset: ' + scenarios.shockSpec + ')')"></strong></label>
                 <input type="range" min="-300" max="300" step="25" x-model.number="scenarios.sliderBp" @change="onScenarioSlider()">
               </div>
               <div class="form-field">
                 <label>Preset Scenario Shocks</label>
                 <div class="btn-row">
-                  <button class="btn btn-sm" @click="runScenarios('0bp')">0bp</button>
-                  <button class="btn btn-sm" @click="runScenarios('+100bp')">+100bp</button>
-                  <button class="btn btn-sm" @click="runScenarios('-100bp')">-100bp</button>
-                  <button class="btn btn-sm" @click="runScenarios('steepener')">Steepener</button>
-                  <button class="btn btn-sm" @click="runScenarios('flattener')">Flattener</button>
-                  <button class="btn btn-sm" @click="runScenarios('butterfly')">Butterfly</button>
-                  <button class="btn btn-sm" @click="runScenarios('spread:+150bp')">Spread +150bp</button>
+                  <button class="btn btn-sm" :class="{ 'btn-primary': scenarios.shockSpec === '0bp' }" @click="runScenarios('0bp')">0bp</button>
+                  <button class="btn btn-sm" :class="{ 'btn-primary': scenarios.shockSpec === '+100bp' }" @click="runScenarios('+100bp')">+100bp</button>
+                  <button class="btn btn-sm" :class="{ 'btn-primary': scenarios.shockSpec === '-100bp' }" @click="runScenarios('-100bp')">-100bp</button>
+                  <button class="btn btn-sm" :class="{ 'btn-primary': scenarios.shockSpec === 'steepener' }" @click="runScenarios('steepener')">Steepener</button>
+                  <button class="btn btn-sm" :class="{ 'btn-primary': scenarios.shockSpec === 'flattener' }" @click="runScenarios('flattener')">Flattener</button>
+                  <button class="btn btn-sm" :class="{ 'btn-primary': scenarios.shockSpec === 'butterfly' }" @click="runScenarios('butterfly')">Butterfly</button>
+                  <button class="btn btn-sm" :class="{ 'btn-primary': scenarios.shockSpec === 'spread:+150bp' }" @click="runScenarios('spread:+150bp')">Spread +150bp</button>
                 </div>
               </div>
             </div>
           </div>
 
           <div x-show="scenarios.data" style="margin-top: 18px;">
+            <div style="margin-bottom: 10px; font-size: 12.5px; color: var(--text-muted);" x-show="scenarios.data?.shock_details">
+              <strong>Active Shock:</strong>
+              <span class="mono" x-text="scenarioParamLabel()"></span>
+            </div>
             <div class="kpi-grid">
               <div class="kpi-card">
                 <div class="kpi-label">Base Portfolio PV</div>
@@ -723,22 +728,22 @@
             </div>
             <div class="form-grid" style="grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));">
               <div class="form-field">
-                <label>Issue Size</label>
-                <input type="number" step="100" min="100" x-model.number="demand.issue_size">
+                <label>Issue Size (blank = 65% of bids)</label>
+                <input type="number" step="100" min="100" x-model="demand.issue_size">
               </div>
               <div class="form-field">
                 <label>Auction Mode</label>
-                <select x-model="demand.mode">
+                <select x-model="demand.mode" @change="runDemand()">
                   <option value="uniform">uniform (cut-off clearing)</option>
                   <option value="discriminatory">discriminatory (pay-as-bid)</option>
                 </select>
               </div>
               <div class="form-field">
                 <label>Arc Window (bps)</label>
-                <select x-model.number="demand.arc_window_bps">
-                  <option :value="5">+-5 bp</option>
-                  <option :value="10">+-10 bp</option>
-                  <option :value="25">+-25 bp</option>
+                <select x-model="demand.arc_window_bps" @change="runDemand()">
+                  <option value="5">+-5 bp</option>
+                  <option value="10">+-10 bp</option>
+                  <option value="25">+-25 bp</option>
                 </select>
               </div>
               <div class="form-field" style="justify-content: flex-end;">
@@ -766,7 +771,7 @@
               <div class="kpi-card">
                 <div class="kpi-label">Arc Elasticity</div>
                 <div class="kpi-value mono" x-text="fmt(demand.data?.arc_elasticity, 2)"></div>
-                <div class="kpi-sub" x-text="'Window: +-' + (demand.data?.arc_window_bps || 10) + ' bp'"></div>
+                <div class="kpi-sub" x-text="'Window: +-' + (demand.data?.arc_window_bps ?? demand.arc_window_bps) + ' bp'"></div>
               </div>
               <div class="kpi-card">
                 <div class="kpi-label">Point Elasticity (PCHIP)</div>
@@ -820,7 +825,7 @@
             <div class="kpi-card">
               <div class="kpi-label">Engine Version</div>
               <div class="kpi-value mono" x-text="systemInfo?.version"></div>
-              <div class="kpi-sub" x-text="'Git SHA: ' + (systemInfo?.git_sha || 'container build')"></div>
+              <div class="kpi-sub" x-text="'Git SHA: ' + (systemInfo?.git_sha || 'unknown')"></div>
             </div>
             <div class="kpi-card">
               <div class="kpi-label">Batch Backend</div>
@@ -847,8 +852,8 @@
                   <table>
                     <tbody>
                       <tr><td>QuantLib Version</td><td class="num mono" x-text="systemInfo.parity_summary.quantlib_version"></td></tr>
-                      <tr><td>Profile / Conventions</td><td class="num mono" x-text="(systemInfo.parity_summary.profile || 'quick') + ' (' + Object.keys(systemInfo.parity_summary.per_convention || {}).length + ' convs)'"></td></tr>
-                      <tr><td>Bonds Compared</td><td class="num mono" x-text="systemInfo.parity_summary.total_bonds"></td></tr>
+                      <tr><td>Profile / Conventions</td><td class="num mono" x-text="(systemInfo.parity_summary.profile || 'full') + ' · ' + Number(systemInfo.parity_summary.total_bonds || 0).toLocaleString() + ' bonds (' + Object.keys(systemInfo.parity_summary.per_convention || {}).length + ' convs)'"></td></tr>
+                      <tr><td>Bonds Compared</td><td class="num mono" x-text="Number(systemInfo.parity_summary.total_bonds || 0).toLocaleString()"></td></tr>
                       <tr><td>Max Clean Price Diff</td><td class="num mono" x-text="Number(systemInfo.parity_summary.max_clean_abs_error).toExponential(2)"></td></tr>
                       <tr><td>Max Accrued Diff</td><td class="num mono" x-text="Number(systemInfo.parity_summary.max_accrued_abs_error).toExponential(2)"></td></tr>
                       <tr><td>Max YTM Diff</td><td class="num mono" x-text="Number(systemInfo.parity_summary.max_ytm_abs_error).toExponential(2)"></td></tr>

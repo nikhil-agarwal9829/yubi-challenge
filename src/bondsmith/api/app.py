@@ -7,6 +7,7 @@ import math
 import os
 import tempfile
 import time
+import uuid
 from datetime import date
 from pathlib import Path
 from typing import Annotated, Any, Literal
@@ -95,7 +96,11 @@ def _problem_response(
     *,
     type_uri: str = "about:blank",
     errors: list[dict[str, str]] | None = None,
+    request_id: str | None = None,
 ) -> JSONResponse:
+    rid = request_id or (
+        getattr(request.state, "request_id", None) if request is not None else None
+    )
     body: dict[str, Any] = {
         "type": type_uri,
         "title": title,
@@ -103,6 +108,8 @@ def _problem_response(
         "detail": detail,
         "instance": str(request.url.path) if request is not None else "",
     }
+    if rid:
+        body["request_id"] = rid
     if errors:
         body["errors"] = errors
     return JSONResponse(
@@ -110,8 +117,19 @@ def _problem_response(
     )
 
 
-def _read_git_sha() -> str | None:
-    """Read HEAD commit SHA directly from `.git/` when running inside a git checkout."""
+def _sanitize_temp_path(detail: str, tmp_path: Path, orig_name: str) -> str:
+    """Replace any temporary server upload path references with the client's original filename."""
+    cleaned = detail.replace(str(tmp_path.resolve()), orig_name)
+    cleaned = cleaned.replace(str(tmp_path), orig_name)
+    cleaned = cleaned.replace(tmp_path.name, orig_name)
+    return cleaned
+
+
+def _read_git_sha() -> str:
+    """Return build-time BONDSMITH_GIT_SHA, live `.git/` short SHA, or 'unknown'."""
+    env_sha = os.getenv("BONDSMITH_GIT_SHA", "").strip()
+    if env_sha and env_sha.lower() != "unknown":
+        return env_sha[:12]
     cur = Path(__file__).resolve()
     for parent in cur.parents:
         head_file = parent / ".git" / "HEAD"
@@ -125,7 +143,7 @@ def _read_git_sha() -> str | None:
         elif len(head) >= 7:
             return head[:12]
         break
-    return None
+    return "unknown"
 
 
 def _read_json_if_exists(rel_path: str) -> dict[str, Any] | None:
@@ -158,6 +176,8 @@ def _build_cashflow_rows(
     rows: list[dict[str, Any]] = []
     for cf in sched:
         row = cf.model_dump(mode="json")
+        is_settled = bool(settlement_date is not None and cf.payment_date <= settlement_date)
+        row["is_settled"] = is_settled
         if settlement_date is not None and cf.payment_date > settlement_date and ytm is not None:
             if bond.coupon_type == CouponType.TBILL_DISCOUNT:
                 t_val = dc.year_fraction(settlement_date, cf.payment_date)
@@ -344,6 +364,11 @@ def create_app() -> FastAPI:
         description="Deterministic, high-throughput bond pricing engine.",
     )
 
+    @application.middleware("http")
+    async def attach_request_id(request: Request, call_next: Any) -> Any:
+        request.state.request_id = uuid.uuid4().hex[:12]
+        return await call_next(request)
+
     @application.exception_handler(RequestValidationError)
     async def handle_validation_error(
         request: Request, exc: RequestValidationError
@@ -384,6 +409,19 @@ def create_app() -> FastAPI:
             str(exc),
             request,
             type_uri=f"https://bondsmith.local/errors/{type(exc).__name__}",
+        )
+
+    @application.exception_handler(Exception)
+    async def handle_unexpected_error(request: Request, exc: Exception) -> JSONResponse:
+        _ = exc
+        rid = getattr(request.state, "request_id", None) or uuid.uuid4().hex[:12]
+        return _problem_response(
+            500,
+            "Internal Server Error",
+            f"An unexpected internal error occurred (request_id={rid}).",
+            request,
+            type_uri="https://bondsmith.local/errors/internal",
+            request_id=rid,
         )
 
     @application.get("/api/v1/health", tags=["system"])
@@ -609,6 +647,8 @@ def create_app() -> FastAPI:
                     "sample_records": sample_records,
                 }
             )
+        except BondsmithError as exc:
+            raise type(exc)(_sanitize_temp_path(str(exc), tmp_path, orig_name)) from exc
         finally:
             tmp_path.unlink(missing_ok=True)
 
@@ -622,6 +662,8 @@ def create_app() -> FastAPI:
         dayfirst: Annotated[bool, Form()] = True,
         preset: Annotated[str | None, Form()] = None,
     ) -> JSONResponse:
+        if default_yield is not None and not math.isfinite(default_yield):
+            raise ValidationError("default_yield must be finite (NaN/inf forbidden)")
         tmp_path, orig_name = await _save_temp_upload(file)
         try:
             cli_settle = date.fromisoformat(settle.strip()) if settle and settle.strip() else None
@@ -631,12 +673,15 @@ def create_app() -> FastAPI:
 
         try:
             t0 = time.perf_counter()
-            bundle = ingest_file(
-                tmp_path,
-                rate_unit=rate_unit,
-                dayfirst=dayfirst,
-                preset=preset or None,
-            )
+            try:
+                bundle = ingest_file(
+                    tmp_path,
+                    rate_unit=rate_unit,
+                    dayfirst=dayfirst,
+                    preset=preset or None,
+                )
+            except BondsmithError as exc:
+                raise type(exc)(_sanitize_temp_path(str(exc), tmp_path, orig_name)) from exc
             if bundle.report.rows_read > _max_batch_rows():
                 raise ValidationError(
                     f"Batch row count {bundle.report.rows_read:,} exceeds limit of "
@@ -856,7 +901,15 @@ def create_app() -> FastAPI:
             settle,
             nominals=req.nominals,
         )
-        return JSONResponse(res.model_dump(mode="json"))
+        payload = res.model_dump(mode="json")
+        payload["shock_details"] = {
+            "name": shock_obj.name,
+            "kind": shock_obj.kind,
+            "magnitude_bps": shock_obj.magnitude_bps,
+            "spread_widening_bps": shock_obj.spread_widening_bps,
+            "pivot_tenor_years": shock_obj.pivot_tenor_years,
+        }
+        return JSONResponse(payload)
 
     @application.post("/api/v1/demand", tags=["demand"])
     def api_demand(req: DemandRequest) -> JSONResponse:
@@ -880,9 +933,14 @@ def create_app() -> FastAPI:
         else:
             raise ValidationError("Supply bids or set simulate=true")
 
+        eff_issue_size = (
+            float(req.issue_size)
+            if req.issue_size is not None
+            else max(1.0, round(0.65 * sum(b.quantity for b in bids), 2))
+        )
         res = analyze_demand(
             bids,
-            req.issue_size,
+            eff_issue_size,
             bond=bond,
             settlement_date=settle if bond is not None else None,
             mode=req.mode,
